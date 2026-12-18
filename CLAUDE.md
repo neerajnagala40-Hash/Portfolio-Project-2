@@ -16,7 +16,7 @@
    - 4: deeper mechanics or a debugging story
    - 5: design under constraints or scaling
 6. **README.md is for recruiters**: what it does, tech stack, screenshots, live link, how to run.
-7. **Commit after every working phase** with a clear message. **Push policy (changed by the owner, 2026-12-18):** all phases (1–8) are built and committed locally; nothing is pushed until the owner has reviewed the project and tested it in the browser. Then the repo `Portfolio-Project-2` is created and pushed, deployed on Render, and the checkpoint branch `v1-live` is created.
+7. **Commit after every working phase** with a clear message. **Push policy:** the build-then-review plan (owner, 2026-12-18) is complete: the owner reviewed the project, then the public repo `Portfolio-Project-2` was created, `main` and `v1-live` were pushed, and the app was deployed on Render (https://ledgerly-vmp5.onrender.com). From now on, every push to `main` redeploys the live site, so **ask the owner before pushing**, and keep `v1-live` as the checkpoint of the first live version unless the owner asks to move it.
 8. **Autonomy:** complete Phases 1–8 without stopping. Ask only when the owner is genuinely needed (a decision outside this spec, a login, a push).
 
 ## Fixed decisions (don't revisit without asking)
