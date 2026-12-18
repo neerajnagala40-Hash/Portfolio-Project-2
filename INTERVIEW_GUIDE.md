@@ -3,7 +3,7 @@
 > The code shows **what** exists. This guide records **why**, what was left out, and the trade-offs, so every decision can be explained in an interview.
 > Written **alongside** the code. Each section grows phase by phase.
 
-**Progress:** Phase 1 ✅ · Phase 2 ✅ · Phase 3 ✅
+**Progress:** Phase 1 ✅ · Phase 2 ✅ · Phase 3 ✅ · Phase 4 ✅
 
 > **Adapted for a front-end project with no backend.** Ledgerly has no server database or REST API, so §3 covers the *data design* (record shapes, the saved JSON, schema versions) and §4 covers the *external currency API and the app's own module API* (the public methods of `AppState` and the services).
 
@@ -22,7 +22,9 @@
 2. Dashboard → this month's income, expenses, net and savings rate → an over-budget warning → **View budgets**.
 3. Transactions → **Add transaction** → form in a dialog (type, amount, category, date, note, repeat monthly) → inline errors if anything is wrong → saved → toast "Added: Food, ₹250".
 4. Transactions → search "swiggy", filter by type and category → matching count and totals → Edit or Delete a row (focus moves to the next row's button).
-5. Any page → nav (Dashboard · Transactions · Budgets · Reports · Settings) without a page reload; Back/Forward work; unknown addresses show "Page not found".
+5. Budgets → pick a month (◀ ▶) → see each category's limit, spending, a green/amber/red bar and "Over by ₹X" → Set / Edit / Remove a budget → **Copy from last month** in one step.
+6. Add a transaction with **Repeat every month** → each time the app opens, missed months are added automatically ("Added 3 monthly entries: Rent").
+7. Any page → nav (Dashboard · Transactions · Budgets · Reports · Settings) without a page reload; Back/Forward work; unknown addresses show "Page not found".
 
 ---
 
@@ -79,7 +81,8 @@
 | `public/js/models/` | `Transaction` and `Budget` classes (immutable) and the category lists |
 | `public/js/dsa/` | Data-structure code: binary search over sorted dates |
 | `public/js/state/` | `AppState` (single source of truth), change objects, the saved-data schema |
-| `public/js/services/` | Storage (localStorage), sample data |
+| `public/js/services/` | Storage (localStorage), sample data, recurring entries (`recurring.js`, pure) |
+| `public/js/views/budgets.js`, `budgetForm.js` | Budgets screen (month switcher, progress bars, copy from last month) and its dialog |
 | `public/js/state/selectors.js` | Read-only calculations: month totals, category totals, budget progress, 6-month series |
 | `public/js/router.js` | Hash router: `parseRoute()` (pure, tested) and `startRouter()` |
 | `public/js/app.js` | Entry point: load → state → subscribe (save + re-render) → router |
@@ -129,6 +132,10 @@
 - **Schema version:** a future version can recognise `version: 1` data and upgrade it in `migrate()` (`state/schema.js`) instead of misreading it. Data from a *newer* version is refused rather than guessed at.
 - **Validated on every load:** the same check (`validateSavedData`) guards localStorage and imported files: types, ranges, real dates, known categories, duplicate ids. Unknown fields are dropped.
 - **Corrupted data** is moved to `ledgerly:corrupt-backup` (not deleted), and the app starts fresh with a message.
+
+**Recurring entries:** a transaction with `recurring: true` is a *template*. Copies are ordinary transactions with `templateId` set and a predictable id, `<templateId>-YYYY-MM`. `recurringLog` maps each template to the last month generated (`{ "t-abc": "2026-12" }`).
+- *Why both the id and the log?* The predictable id guarantees no month is added twice, even if generation runs twice. But if the user **deletes** a copy, the id alone would let it come back on the next visit. The log says "November is done", so generation always starts after it.
+- *Why copies and not "virtual" entries computed on the fly?* Copies can be edited or deleted individually (one month's rent was different), and every report, filter and export treats them like any other entry.
 
 **Immutable records:** `Transaction` and `Budget` call `Object.freeze(this)`. Undo keeps references to "before" versions; if code could change a record in place, the saved "before" would silently change too. Edits create a new object (`withChanges`, `withAmount`).
 
@@ -188,6 +195,11 @@
 | Errors appear on submit, then update as you type | Validate on every keystroke from the start | Showing "Enter an amount" before the user has typed anything is nagging. After the first submit, each flagged field re-checks live so the message disappears as soon as it's fixed |
 | Delete with Undo, no "Are you sure?" | A confirmation dialog | A confirmation on every delete is slow and people click through it anyway. An immediate delete with Undo (toast, button, Ctrl+Z) is faster and just as safe. Confirmations are kept for big, all-at-once actions (replace all data, reset) |
 | Filters kept in the view module for the visit | Saved in localStorage; in the URL | They're view settings, not data: kept while moving between pages, not saved, not undoable |
+| Recurring: real copies with predictable ids + a log | Computing repeats on the fly; a scheduler | Copies can be edited/deleted one by one and need no special cases in reports. A static site has no server to run a scheduler, so generation runs when the app opens (and when a tab becomes visible again) |
+| Generated entries are not undoable | Putting them on the undo stack | They aren't user actions. If Ctrl+Z removed "this month's rent", the next open would add it back. The user can still delete one; the log keeps it deleted |
+| Budget id = month + category | A random id plus a uniqueness check | The rule "one per category per month" is enforced by the key itself; setting it again can only replace |
+| Copy last month's budgets as one batch change | One change per budget | One Undo removes all copied budgets, which matches what the user did (one click) |
+| Budget thresholds 80% / 100% | Only "over" | Amber at 80% warns before it's too late; red only when actually over. Each state also has a text badge, so colour isn't the only signal (WCAG 1.4.1) |
 | CSS bars (width = percentage) | A chart library; canvas | No library (course rule); each bar sits beside text or in a table with the same numbers, so it's accessible |
 
 ---
@@ -216,6 +228,8 @@
 | Date range | `dsa/sortedByDate.js` → `rangeByDate` | Two binary searches (lower and upper bound) + slice | O(log n + m) | O(m) | m = results; no full scan |
 | Lookup by id | `state/AppState.js` → `#transactionsById` | Hash map (`Map`) | O(1) average | O(n) | Edits and deletes come with an id |
 | Category check | `models/categories.js` | Hash set (`Set`) | O(1) | O(categories) | Runs for every record on load and import |
+| No duplicate recurring copies | `services/recurring.js` | `Set` of existing ids + predictable ids | O(n) to build, O(1) per check | O(n) | Idempotent: safe to run on every open |
+| Spent per budget | `state/selectors.js` → `budgetProgress` | `Map` category → total, built in one pass | O(n + b) | O(categories) | One pass over the month instead of one pass per budget |
 | Number formatters | `utils/money.js` | `Map` cache keyed by `"currency|digits"` | O(1) | O(currencies) | `Intl.NumberFormat` is slow to create, fast to reuse |
 
 **Binary search, in one line:** keep halving the part of the list that could hold the answer. `mid = (low + high) >>> 1` (unsigned shift) halves without floating-point maths. *Lower bound* = first index with date ≥ target; *upper bound* = first index with date > target. Inserting at the upper bound puts a new entry *after* others on the same day, so same-day entries keep the order they were added (a stable insert).
@@ -243,6 +257,7 @@
 | `router.test.js` | Hash parsing: default, case, trailing slash, unknown routes |
 | `selectors.test.js` | Month boundaries (1st and 31st), totals, savings rate with no income, category totals, budget levels at 79/80/100/101% |
 | `sampleData.test.js` | Sample data passes import validation, is deterministic, never in the future |
+| `recurring.test.js` | Catch-up across months, 31st → 30/28, not before the day arrives, idempotent, deleted copy stays deleted, template edits affect future months only |
 | `selectors.test.js` (filters) | Type + category + text (note or category, any case, trimmed) + date range combine correctly; grouping by day |
 
 **Browser checks during development:** a small script drives headless Chrome through the DevTools Protocol (Node's built-in `WebSocket`, no packages): it loads each route, clicks through flows, reads `localStorage`, checks for console errors and horizontal overflow at 360px, and takes screenshots. `Emulation.setDeviceMetricsOverride` gives a true 360px viewport (Project 1 lesson: headless windows can't be narrower than ~500px).
@@ -258,6 +273,7 @@
 | One browser, one user | No sync between phone and laptop | A backend (Node + a database) with accounts; local changes queued and synced |
 | localStorage holds ~5 MB and is synchronous | Roughly 25,000+ transactions before it's full; a large save blocks the page briefly | IndexedDB (asynchronous, much larger) or a server |
 | Inserting into a sorted array shifts items, O(n) | Unnoticeable at personal scale | A balanced tree or a B-tree index (what databases use) |
+| Recurring entries are only generated when the app is opened | A month with the app never opened is caught up later, not on the day | With a backend, a scheduled job would generate them on time and could send reminders |
 | Saves rewrite all data each time | Fine for thousands of records | Save only what changed (per-record keys or IndexedDB) |
 
 ---
@@ -271,6 +287,8 @@
 | 3 | Rebuilding a view after a change lost keyboard focus (e.g. after editing via a row's Edit button) | `replaceChildren()` removes the focused element, so focus falls back to `<body>` | Before re-rendering, remember the focused element's `id` or `data-focus-key`; afterwards, focus the new element with the same key |
 | 4 | The form's Category dropdown was empty, so every submit said "Choose a category" | `select.replaceChildren(firstOption, arrayOfOptions)`: DOM methods accept nodes or strings, so the array was turned into one text string (`"[object HTMLOptionElement],…"`), which a `<select>` ignores | Used my `append()` helper, which flattens arrays. Searched the code for every other `replaceChildren(` call. Found by the headless-Chrome flow test |
 | 5 | After deleting a row, keyboard focus fell to the top of the page | The deleted row's Delete button no longer exists, so "restore focus by key" found nothing | Focus moves to the same kind of button on the next row (then the previous row, then the heading). Verified by the flow test: delete → focus is on the next row's Delete |
+| 6 | A deleted recurring copy would have come back on the next visit | The plan was "predictable ids prevent duplicates", but after a delete the id no longer exists, so the generator would happily add it again | A separate `recurringLog` (template → last month generated); generation starts after it. A test deletes a copy and checks it stays deleted. Found while writing the recurring tests, before any UI used it |
+| 7 | After setting a budget, focus jumped to a different category's "Set budget" button | The category moves from "No budget set" to the budgeted list, so its button key changes (`setbudget-Food` → `editbudget-Food`) and the "next row" fallback picked a neighbour | A one-time `pendingFocus` hint: the save action names the element to focus after the re-render (the new Edit button). Verified in the browser flow test |
 
 ---
 
@@ -278,7 +296,7 @@
 
 *(Grows every phase. No fixed number: any question that is genuinely relevant to this project gets added.)*
 
-**Question count by complexity:** 1/5: 1 · 2/5: 10 · 3/5: 19 · 4/5: 6 · 5/5: 0 · **Total: 36**
+**Question count by complexity:** 1/5: 1 · 2/5: 12 · 3/5: 23 · 4/5: 9 · 5/5: 0 · **Total: 45**
 
 **Complexity rating** (how hard the question is to answer well in an interview):
 
@@ -397,3 +415,30 @@ Not to the top of the page, which is where browsers drop it when the focused ele
 
 **Q36. Why are amounts typed into a text field rather than `type="number"`?** · *Complexity: 3/5*
 `type="number"` accepts `1e5` and `-3`, changes the value when you scroll the mouse wheel over it, hides invalid text from JavaScript (it reports `""`) and can't accept "15,000". A text field with `inputmode="decimal"` still shows the numeric keypad on phones, and my regex decides what's valid with a clear message.
+
+**Q37. How do recurring entries work without a server?** · *Complexity: 4/5*
+A transaction ticked "Repeat every month" is a template. When the app opens (and when a tab becomes visible again), `generateRecurring()` walks every month from the template's month (or the last month already generated) up to today and creates a copy dated on the same day. Each copy has a predictable id, `<templateId>-YYYY-MM`, so running it twice can't duplicate anything. A static site has no scheduler, so "when the app opens" is the trigger, with a catch-up for months the app wasn't opened.
+
+**Q38. What happens to a monthly entry on the 31st in February?** · *Complexity: 2/5*
+The day is clamped to the month's length: `Math.min(day, daysInMonth(year, month))`, so 31 becomes 28 (or 29 in a leap year), and 30 in April. `daysInMonth` uses `new Date(Date.UTC(year, month, 0))`, because day 0 of the next month is the last day of this one. The template keeps day 31, so March is back on the 31st.
+
+**Q39. Why do you need a `recurringLog` if ids already prevent duplicates?** · *Complexity: 4/5*
+The ids stop the same month being added twice *while it exists*. But if the user deletes November's rent copy, its id is gone, and the next run would recreate it, which undoes the user's decision. The log remembers "this template is done up to November", so generation always starts after that month. I found this while writing the tests, and one test deletes a copy and checks it stays deleted.
+
+**Q40. Why aren't generated entries on the undo stack?** · *Complexity: 4/5*
+Undo is for the user's own actions. Generation happens automatically on open; if Ctrl+Z removed "this month's salary", the log already says the month is done, so the user would silently lose it. Or, without the log, it would come straight back on the next open. Keeping generation outside history keeps undo predictable. The user can still delete a copy normally, and that delete *is* undoable.
+
+**Q41. "Idempotent": what does it mean and where do you rely on it?** · *Complexity: 3/5*
+Running an operation once or many times gives the same result. `generateRecurring` is idempotent: predictable ids plus a `Set` of existing ids mean a second run adds nothing (tested). That's what makes it safe to call on every page load and every time the tab becomes visible, without tracking "did I already run today?".
+
+**Q42. How does a budget know how much has been spent?** · *Complexity: 3/5*
+Spending isn't stored: it's computed from the transactions each time, so it can never drift out of sync. `budgetProgress(state, month)` takes the month's transactions (two binary searches), builds a `Map` of category → total in one pass, then maps each budget to `{ spent, remaining, ratio, level }`. Level is `ok` below 80%, `warn` from 80% to 100%, `over` above 100%.
+
+**Q43. How do you make the budget colours accessible?** · *Complexity: 2/5*
+Colour is never the only signal (WCAG 1.4.1): each row has a text badge ("On track", "Near limit", "Over budget") and numbers ("Over by ₹1,290"). The bar itself is `aria-hidden` because the text already says everything. The bar colours still have at least 3:1 contrast against the track.
+
+**Q44. How is "Copy budgets from last month" undone in one step?** · *Complexity: 3/5*
+It's one `batch` change containing one `addBudget` per category. `apply()` runs each part; `invert()` of a batch is each part inverted in reverse order. So Ctrl+Z removes all copied budgets at once, matching the single click that created them.
+
+**Q45. A tab is left open overnight past the 1st. Does the new month's rent appear?** · *Complexity: 3/5*
+Yes, when the user comes back. The app listens for `visibilitychange`, and when the page becomes visible it re-runs the (idempotent) recurring generator. `ctx.today()` is a function, not a value captured at startup, so dates are always current.

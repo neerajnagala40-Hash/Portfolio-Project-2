@@ -10,20 +10,25 @@
 import { AppState } from './state/AppState.js';
 import { createStorage, StorageFullError } from './services/storage.js';
 import { buildSampleData } from './services/sampleData.js';
+import { generateRecurring } from './services/recurring.js';
 import { startRouter } from './router.js';
-import { todayISO } from './utils/dates.js';
-import { describeChange, addTransaction, updateTransaction, removeTransaction } from './state/changes.js';
+import { todayISO, formatMonthLabel } from './utils/dates.js';
+import {
+  describeChange, addTransaction, updateTransaction, removeTransaction, addBudget, updateBudget, removeBudget, batch
+} from './state/changes.js';
 import { showToast, showBanner, removeBanner, confirmDialog } from './views/ui.js';
 import { openTransactionForm } from './views/transactionForm.js';
+import { openBudgetForm } from './views/budgetForm.js';
 import * as dashboard from './views/dashboard.js';
 import * as transactions from './views/transactions.js';
+import * as budgets from './views/budgets.js';
 import * as notFound from './views/notFound.js';
 import { makePlaceholder } from './views/placeholder.js';
 
 const VIEWS = {
   dashboard,
   transactions,
-  budgets: makePlaceholder('Budgets', 4),
+  budgets,
   reports: makePlaceholder('Reports', 5),
   settings: makePlaceholder('Settings', 6)
 };
@@ -67,6 +72,18 @@ function save() {
 
 let currentRoute = null;
 
+// Adds any monthly entries that are due (see services/recurring.js).
+// Safe to run any number of times: it never adds the same month twice.
+function runRecurring(announceResult) {
+  const result = generateRecurring(state.transactions, state.recurringLog, todayISO());
+  if (!result.changed) return;
+  state.addGenerated(result.items, result.log);
+  if (announceResult && result.items.length > 0) {
+    const names = Array.from(new Set(result.items.map(function name(t) { return t.category; }))).join(', ');
+    showToast(`Added ${result.items.length} monthly ${result.items.length === 1 ? 'entry' : 'entries'}: ${names}.`);
+  }
+}
+
 state.subscribe(function onStateChange() {
   save();
   if (currentRoute) {
@@ -90,7 +107,20 @@ function focusSelector(element) {
   return null;
 }
 
+// A view action can name where focus should go after the next render
+// (e.g. after setting a budget, its new Edit button). Used once, then cleared.
+let pendingFocus = null;
+
 function rememberFocus() {
+  if (pendingFocus) {
+    const target = [pendingFocus];
+    pendingFocus = null;
+    return target.concat(rememberFocusFromActive());
+  }
+  return rememberFocusFromActive();
+}
+
+function rememberFocusFromActive() {
   const active = document.activeElement;
   if (!active || active === main || !main.contains(active)) return [];
   const own = focusSelector(active);
@@ -185,6 +215,28 @@ const ctx = {
     showToast(`${describeChange(change)}${extraMessage ? `. ${extraMessage}` : ''}`);
   },
 
+  openBudgetForm: function openForm(month, category, existing, spent) {
+    openBudgetForm({
+      month, category, existing, spent,
+      onSave: function save(before, after) {
+        pendingFocus = `[data-focus-key="editbudget-${CSS.escape(category)}"]`;
+        ctx.applyChange(before ? updateBudget(before, after) : addBudget(after));
+      }
+    });
+  },
+
+  removeBudget: function removeBudgetAction(budget) {
+    ctx.applyChange(removeBudget(budget));
+  },
+
+  // One batch change, so a single Undo removes every copied budget.
+  copyBudgets: function copyBudgets(fromBudgets, toMonth) {
+    const label = `Copied ${fromBudgets.length} budget${fromBudgets.length === 1 ? '' : 's'} to ${formatMonthLabel(toMonth)}`;
+    ctx.applyChange(batch(fromBudgets.map(function copy(b) {
+      return addBudget({ id: `${toMonth}:${b.category}`, month: toMonth, category: b.category, amount: b.amount });
+    }), label));
+  },
+
   loadSampleData: async function loadSampleData() {
     if (!state.isEmpty) {
       const ok = await confirmDialog({
@@ -197,6 +249,7 @@ const ctx = {
     }
     // Keep the user's settings (e.g. display currency) when swapping data.
     state.replaceAll(Object.assign(buildSampleData(todayISO()), { settings: state.settings }), 'sample');
+    runRecurring(false); // fills in the later months of salary, rent and broadband
     showToast('Sample data loaded: about three months of entries and budgets.');
   }
 };
@@ -206,6 +259,15 @@ const ctx = {
 document.getElementById('skip-link').addEventListener('click', function skipToMain(event) {
   event.preventDefault();
   main.focus();
+});
+
+// Catch up recurring entries before the first render, so the first screen
+// already includes this month's salary, rent and so on.
+runRecurring(true);
+
+// A tab left open past midnight (or past the 1st) catches up when it's looked at again.
+document.addEventListener('visibilitychange', function onVisible() {
+  if (document.visibilityState === 'visible') runRecurring(true);
 });
 
 startRouter(function onRoute(name) {
