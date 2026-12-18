@@ -1,0 +1,82 @@
+# Project Progress Log: Ledgerly (Portfolio Project 2)
+
+> **Read this first when coming back to the project**, then `PROJECT_SPEC.md`. This file records what's done, what's next, every decision so far, and how to pick up where we left off. It is updated at the end of every phase and whenever a decision is made.
+
+**Last updated:** 2026-12-18
+**Current status:** Phase 1 ✅ done (committed locally). **Next up: Phase 2.** Nothing is pushed until the owner's final review.
+
+---
+
+## Phase checklist
+
+| # | Phase | Status | Date |
+|---|---|---|---|
+| 0 | Planning: course check, spec fixes, decisions | ✅ Done | 2026-12-18 |
+| 1 | Setup + models + utils + AppState `apply(change)` + storage + `node:test` tests | ✅ Done | 2026-12-18 |
+| 2 | Layout + hash router + dashboard + sample data | ⬜ Next | |
+| 3 | Transactions CRUD + validation + text/category/type search | ⬜ | |
+| 4 | Budgets + recurring entries | ⬜ | |
+| 5 | Reports + currency conversion | ⬜ | |
+| 6 | Undo/redo stacks + binary-search date range + import/export | ⬜ | |
+| 7 | Quality pass + `TESTING.md` | ⬜ | |
+| 8 | Render deploy + README + guide finished → owner checks → push → `v1-live` | ⬜ | |
+
+Full details of every phase: `PROJECT_SPEC.md` §5.
+
+---
+
+## Decisions made (and who decided)
+
+| Decision | Choice | Decided |
+|---|---|---|
+| Course fit | Spec checked against `../Coding Ninjas - What I Learned.pdf`: about 90–95% in-course. Stretches: hand-built hash router, the "change object" (command) pattern, Render static site | Planning, 2026-12-18 |
+| Course tools first | Where a course tool and a new tool both fit, use the course tool: `node:test` for tests, Node core `http` for the local server | User, 2026-12-18 |
+| Spec fixes | Fix every problem found in planning using course skills only (`PROJECT_SPEC.md` Part B, F1–F10) | User, 2026-12-18 |
+| Phases | 8 (the brief's 7 plus a quality pass) | User, 2026-12-18 |
+| Styling | Plain CSS with design tokens; **no Bootstrap, no Gulp, no build step** | User, 2026-12-18 |
+| Accounts | `Account` class dropped (future feature) | User, 2026-12-18 |
+| Currency | Store everything in INR; conversion for display only; last rates cached for offline use | User, 2026-12-18 |
+| Tests | Automated tests with `node:test` | User, 2026-12-18 |
+| Push policy | ~~Push Phase 1 after the owner runs it~~ **Changed:** build all 8 phases autonomously with local commits; the owner reviews and tests in the browser at the end; only then create/push `Portfolio-Project-2`, deploy, and make `v1-live` | User, 2026-12-18 |
+| Workspace | Work happens in a Claude Code session opened inside `Portfolio Project 2` | User, 2026-12-18 |
+| Money | Stored as integer paise | Planning, 2026-12-18 |
+| Categories | Fixed list (`PROJECT_SPEC.md` B7) | Planning, 2026-12-18 |
+| Undo scope | Add/edit/delete of transactions and budgets; 50 steps; current visit only; cleared by import, sample data or reset | Planning, 2026-12-18 |
+| First-run | "Load sample data" or "Start empty" (for recruiters visiting the live site) | Planning, 2026-12-18 |
+| Dependencies | Zero npm dependencies | Planning, 2026-12-18 |
+| Change objects | Plain data (`{ type, entity, item / before, after }`) plus one `invert()` function, rather than classes with do/undo methods | Phase 1, 2026-12-18 |
+| Models | Immutable (`Object.freeze`); edits create new objects | Phase 1, 2026-12-18 |
+| Amount input | Commas are accepted and ignored ("15,000") | Phase 1, 2026-12-18 |
+| Recurring bookkeeping | A separate `recurringLog` (template id → last month generated), so a deleted generated entry is never re-created | Phase 1, 2026-12-18 |
+
+---
+
+## How to resume
+
+1. Open a terminal and go into this folder:
+   ```bash
+   cd ~/Downloads/"Portfolio Projects"/"Portfolio Project 2"
+   claude
+   ```
+2. Say: **"Read PROGRESS.md and start the next phase."**
+
+Once Phase 1 exists: `npm test` runs the tests, and `npm start` runs the app at http://localhost:8080.
+
+---
+
+## Session log
+
+### 2026-12-18: Phases 1–8 (one autonomous session)
+- Owner changed the push policy: build everything, then review, then push (CLAUDE.md rule 7 updated).
+- **Phase 1:** git repo (local), `package.json` (zero deps), `dev-server.mjs` (Node http + gzip, path-escape check), utils (money, dates, validation, ids), models, `dsa/sortedByDate.js`, `state/` (AppState, changes, schema), `services/storage.js`, 48 tests passing. Interview guide started (17 questions), README started.
+
+### 2026-12-18: Planning (done from the Project 1 session)
+- Read both course PDFs; checked the Project 2 brief against them, item by item.
+- Found 10 problems in the brief; agreed fixes using course skills only (`PROJECT_SPEC.md` F1–F10).
+- The owner approved all 7 recommended decisions, plus using course tools (`node:test`, Node `http`) instead of new ones.
+- Wrote `CLAUDE.md`, `PROJECT_SPEC.md` and this file so the next session starts with full context.
+
+**Open items / reminders for next session**
+- Phase 1 includes: `git init`, Git identity (Neeraj Nagala + GitHub noreply email), the public GitHub repo `Portfolio-Project-2`, and starting `INTERVIEW_GUIDE.md` (11 sections, as in `PROJECT_SPEC.md` §6) and `README.md`.
+- Phase 5: verify a no-key currency API (candidate: Frankfurter) before using it.
+- Phase 8: verify Render accepts `npm test` as a static site's build command with publish directory `public`.
