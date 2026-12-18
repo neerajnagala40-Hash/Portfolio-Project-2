@@ -11,6 +11,7 @@ import { AppState } from './state/AppState.js';
 import { createStorage, StorageFullError } from './services/storage.js';
 import { buildSampleData } from './services/sampleData.js';
 import { generateRecurring } from './services/recurring.js';
+import { buildBackup, backupFileName, parseBackup } from './services/importExport.js';
 import { createRatesService } from './services/currency.js';
 import { convertPaise, formatCurrency } from './utils/money.js';
 import { startRouter } from './router.js';
@@ -18,22 +19,22 @@ import { todayISO, formatMonthLabel } from './utils/dates.js';
 import {
   describeChange, addTransaction, updateTransaction, removeTransaction, addBudget, updateBudget, removeBudget, batch
 } from './state/changes.js';
-import { showToast, showBanner, removeBanner, confirmDialog } from './views/ui.js';
+import { showToast, showBanner, removeBanner, confirmDialog, announce } from './views/ui.js';
 import { openTransactionForm } from './views/transactionForm.js';
 import { openBudgetForm } from './views/budgetForm.js';
 import * as dashboard from './views/dashboard.js';
 import * as transactions from './views/transactions.js';
 import * as budgets from './views/budgets.js';
 import * as reports from './views/reports.js';
+import * as settings from './views/settings.js';
 import * as notFound from './views/notFound.js';
-import { makePlaceholder } from './views/placeholder.js';
 
 const VIEWS = {
   dashboard,
   transactions,
   budgets,
   reports,
-  settings: makePlaceholder('Settings', 6)
+  settings
 };
 
 // ---------- 1. Load ----------
@@ -104,8 +105,60 @@ function runRecurring(announceResult) {
 
 state.subscribe(function onStateChange() {
   save();
+  updateHistoryButtons();
   if (currentRoute) {
     renderRoute(currentRoute, false);
+  }
+});
+
+// ---------- Undo / redo ----------
+
+const undoButton = document.getElementById('undo-button');
+const redoButton = document.getElementById('redo-button');
+
+// The buttons are disabled when there's nothing to undo/redo, and their
+// accessible name says what they would undo ("Undo: Deleted: Rent, ₹15,000").
+// The name starts with the visible word, as WCAG 2.5.3 asks.
+function updateHistoryButtons() {
+  undoButton.disabled = !state.canUndo;
+  redoButton.disabled = !state.canRedo;
+  undoButton.title = state.canUndo ? `Undo: ${describeChange(state.nextUndo)}` : 'Nothing to undo';
+  redoButton.title = state.canRedo ? `Redo: ${describeChange(state.nextRedo)}` : 'Nothing to redo';
+  undoButton.setAttribute('aria-label', undoButton.title.replace('Nothing to undo', 'Undo'));
+  redoButton.setAttribute('aria-label', redoButton.title.replace('Nothing to redo', 'Redo'));
+}
+
+function undo() {
+  const change = state.undo();
+  if (change) showToast(`Undone: ${describeChange(change)}`, { actionLabel: 'Redo', onAction: redo });
+}
+
+function redo() {
+  const change = state.redo();
+  if (change) showToast(`Redone: ${describeChange(change)}`, { actionLabel: 'Undo', onAction: undo });
+}
+
+undoButton.addEventListener('click', undo);
+redoButton.addEventListener('click', redo);
+
+// Shortcuts: Ctrl/Cmd+Z undo; Ctrl/Cmd+Shift+Z or Ctrl+Y redo. Ignored while
+// typing in a field (there, Ctrl+Z should undo the typing, as usual) and
+// while a dialog is open.
+function isTypingTarget(target) {
+  return target instanceof HTMLElement &&
+    (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
+}
+
+document.addEventListener('keydown', function onShortcut(event) {
+  if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+  if (isTypingTarget(event.target) || document.querySelector('dialog[open]')) return;
+  const key = event.key.toLowerCase();
+  if (key === 'z' && !event.shiftKey) {
+    event.preventDefault();
+    undo();
+  } else if ((key === 'z' && event.shiftKey) || (key === 'y' && event.ctrlKey && !event.metaKey)) {
+    event.preventDefault();
+    redo();
   }
 });
 
@@ -243,10 +296,72 @@ const ctx = {
     ctx.applyChange(removeTransaction(transaction), transaction.recurring ? 'Future monthly entries stopped.' : '');
   },
 
-  // Every user edit ends here: apply it, then confirm it in a toast.
+  // Every user edit ends here: apply it, then confirm it in a toast with Undo.
+  // Screen readers hear e.g. "Deleted: Rent, ₹15,000. Undo with Control+Z."
   applyChange: function applyChange(change, extraMessage = '') {
     state.apply(change);
-    showToast(`${describeChange(change)}${extraMessage ? `. ${extraMessage}` : ''}`);
+    const message = `${describeChange(change)}${extraMessage ? `. ${extraMessage}` : ''}`;
+    showToast(message, {
+      actionLabel: 'Undo',
+      onAction: undo,
+      announcement: `${message}. Undo with Control+Z, or the Undo button.`
+    });
+  },
+
+  exportBackup: function exportBackup() {
+    const json = JSON.stringify(buildBackup(state), null, 2);
+    // A Blob turns the text into a file in memory; a temporary link with the
+    // download attribute saves it. The object URL is released afterwards.
+    const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = backupFileName(todayISO());
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(function release() { URL.revokeObjectURL(url); }, 1000);
+    showToast(`Backup downloaded: ${link.download}`);
+  },
+
+  // Returns a message for the Settings view, or null if the user cancelled.
+  importBackup: async function importBackup(text) {
+    const result = parseBackup(text);
+    if (!result.ok) {
+      return { ok: false, text: 'The file has problems:', errors: result.errors, errorCount: result.errorCount };
+    }
+    const incoming = `${result.data.transactions.length} transactions and ${result.data.budgets.length} budgets`;
+    const confirmed = await confirmDialog({
+      title: 'Replace all current data?',
+      message: [
+        `The backup contains ${incoming}${result.exportedAt ? ` (exported ${new Date(result.exportedAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })})` : ''}.`,
+        `Your current ${state.transactionCount} transactions and ${state.budgets.length} budgets will be replaced, and the undo history cleared.`
+      ],
+      confirmLabel: 'Replace all data',
+      danger: true
+    });
+    if (!confirmed) return null;
+    state.replaceAll(result.data, 'import');
+    transactions.resetFilters();
+    runRecurring(false);
+    if (state.settings.currency !== 'INR') rates.load();
+    announce(`Backup restored: ${incoming}.`);
+    return { ok: true, text: `Backup restored: ${incoming}.` };
+  },
+
+  resetAllData: async function resetAllData() {
+    const confirmed = await confirmDialog({
+      title: 'Delete all data?',
+      message: [
+        `This deletes ${state.transactionCount} transactions, ${state.budgets.length} budgets and your settings from this browser.`,
+        'It can\u2019t be undone. Export a backup first if you might need them.'
+      ],
+      confirmLabel: 'Delete everything',
+      danger: true
+    });
+    if (!confirmed) return;
+    state.replaceAll({}, 'reset');
+    transactions.resetFilters();
+    showToast('All data deleted. Ledgerly is empty.');
   },
 
   openBudgetForm: function openForm(month, category, existing, spent) {
@@ -283,6 +398,7 @@ const ctx = {
     }
     // Keep the user's settings (e.g. display currency) when swapping data.
     state.replaceAll(Object.assign(buildSampleData(todayISO()), { settings: state.settings }), 'sample');
+    transactions.resetFilters();
     runRecurring(false); // fills in the later months of salary, rent and broadband
     showToast('Sample data loaded: about three months of entries and budgets.');
   }
@@ -310,6 +426,8 @@ runRecurring(true);
 document.addEventListener('visibilitychange', function onVisible() {
   if (document.visibilityState === 'visible') runRecurring(true);
 });
+
+updateHistoryButtons();
 
 startRouter(function onRoute(name) {
   renderRoute(name, true);

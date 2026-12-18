@@ -3,7 +3,7 @@
 > The code shows **what** exists. This guide records **why**, what was left out, and the trade-offs, so every decision can be explained in an interview.
 > Written **alongside** the code. Each section grows phase by phase.
 
-**Progress:** Phase 1 ✅ · Phase 2 ✅ · Phase 3 ✅ · Phase 4 ✅ · Phase 5 ✅
+**Progress:** Phase 1 ✅ · Phase 2 ✅ · Phase 3 ✅ · Phase 4 ✅ · Phase 5 ✅ · Phase 6 ✅
 
 > **Adapted for a front-end project with no backend.** Ledgerly has no server database or REST API, so §3 covers the *data design* (record shapes, the saved JSON, schema versions) and §4 covers the *external currency API and the app's own module API* (the public methods of `AppState` and the services).
 
@@ -25,7 +25,10 @@
 5. Budgets → pick a month (◀ ▶) → see each category's limit, spending, a green/amber/red bar and "Over by ₹X" → Set / Edit / Remove a budget → **Copy from last month** in one step.
 6. Add a transaction with **Repeat every month** → each time the app opens, missed months are added automatically ("Added 3 monthly entries: Rent").
 7. Reports → choose a month → income, expenses, net, savings rate → spending and income by category (tables with CSS bars) → last 6 months → **Show totals in USD** → converted totals appear ("≈ $921.91"), with Live / Offline / error + Retry states.
-8. Any page → nav (Dashboard · Transactions · Budgets · Reports · Settings) without a page reload; Back/Forward work; unknown addresses show "Page not found".
+8. Delete or edit anything → **Undo** (toast, header button or Ctrl/⌘+Z) → **Redo** (Ctrl/⌘+Shift+Z or Ctrl+Y), up to 50 steps.
+9. Transactions → **From / To** dates → only that range (found with binary search).
+10. Settings → **Export backup** (JSON download) → later **Import backup** → file checked → "Replace all current data?" → restored. A bad file is rejected whole with its problems listed.
+11. Any page → nav (Dashboard · Transactions · Budgets · Reports · Settings) without a page reload; Back/Forward work; unknown addresses show "Page not found".
 
 ---
 
@@ -80,11 +83,13 @@
 | `public/` | Exactly what Render publishes. No build step |
 | `public/js/utils/` | Money (paise), dates (ISO strings), validation rules, ids |
 | `public/js/models/` | `Transaction` and `Budget` classes (immutable) and the category lists |
-| `public/js/dsa/` | Data-structure code: binary search over sorted dates |
+| `public/js/dsa/` | Data-structure code: binary search over sorted dates (`sortedByDate.js`), undo/redo stacks (`history.js`) |
 | `public/js/state/` | `AppState` (single source of truth), change objects, the saved-data schema |
 | `public/js/services/` | Storage (localStorage), sample data, recurring entries (`recurring.js`, pure) |
 | `public/js/services/currency.js` | Exchange rates: fetch with timeout, v2 → v1 fallback, cache, four states (pure, injected `fetch`) |
 | `public/js/views/reports.js`, `currencyControl.js` | Reports screen; the "Show totals in" picker and rate status (shared with Settings) |
+| `public/js/services/importExport.js` | Backup format, file name, `parseBackup()` (uses the same schema check as localStorage) |
+| `public/js/views/settings.js` | Currency, export, import (with error list), sample data, reset, storage use, shortcuts |
 | `public/js/views/budgets.js`, `budgetForm.js` | Budgets screen (month switcher, progress bars, copy from last month) and its dialog |
 | `public/js/state/selectors.js` | Read-only calculations: month totals, category totals, budget progress, 6-month series |
 | `public/js/router.js` | Hash router: `parseRoute()` (pure, tested) and `startRouter()` |
@@ -183,8 +188,10 @@ Each request times out after **8 seconds** (`Promise.race` with a `setTimeout`).
 | `getTransaction(id)` | O(1) lookup via the `Map` |
 | `transactionsBetween(start, end)` | Date range via two binary searches |
 | `budgets`, `getBudget(month, category)`, `budgetsForMonth(month)` | Budget queries |
-| `apply(change)` | **The only way user edits change data** |
-| `replaceAll(data, reason)` | Import, sample data, reset |
+| `apply(change)` | **The only way user edits change data**; records the change in the history |
+| `undo()`, `redo()` | Apply the inverse of the latest change / re-apply the latest undone one; return the change or `null` |
+| `canUndo`, `canRedo`, `nextUndo`, `nextRedo` | For the buttons' disabled state and labels ("Undo: Deleted: Rent, ₹15,000") |
+| `replaceAll(data, reason)` | Import, sample data, reset; **clears the undo history** |
 | `addGenerated(items, log)` | Adds recurring entries (not undoable) |
 | `updateSettings(patch)` | Display currency, etc. |
 | `subscribe(listener)` | Returns an `unsubscribe` function |
@@ -197,6 +204,10 @@ Each request times out after **8 seconds** (`Promise.race` with a `setTimeout`).
 ### Rates service (`services/currency.js`)
 
 `createRatesService({ fetchFn, backend, now, isOnline, timeoutMs })` returns `{ load(force), rateFor(code), subscribe(listener), state }`. `state.status` is `idle`, `loading`, `ready`, `offline` or `error`. Concurrent `load()` calls share one request.
+
+### Backup file format (`services/importExport.js`)
+
+`{ "app": "Ledgerly", "version": 1, "exportedAt": "2026-12-18T16:35:00.000Z", "transactions": […], "budgets": […], "recurringLog": {…}, "settings": {…} }`, the saved format plus two metadata fields. `parseBackup(text)` returns `{ ok, data, errors (first 5), errorCount, exportedAt }`.
 
 ### Storage (`services/storage.js`)
 
@@ -237,6 +248,11 @@ Each request times out after **8 seconds** (`Promise.race` with a `setTimeout`).
 | Cache rates for 6 hours, keep the last good rates for offline | Fetch on every visit; no cache | ECB rates change once a day; fewer requests, instant reports, and a useful offline state |
 | Rates fetched only when a non-INR currency is chosen | Fetch on every load | Most visits never need them; no network traffic until the user asks |
 | Tables *are* the charts (a bar inside each row) | A chart plus a hidden table with the same numbers | One element serves sighted and screen-reader users, so the two can never disagree |
+| Undo/redo as two stacks of change objects | Snapshots of all data per step; a single list with a pointer | Change objects are tiny (one record) instead of a full copy per step. Two stacks map directly onto "undo the latest" / "redo the latest undone" |
+| History cap 50, this visit only, cleared on import/sample/reset | Unlimited; saved in localStorage | Bounded memory; after a reload or a full replace, old steps could refer to records that no longer exist |
+| Shortcuts ignored inside fields and dialogs | Always active | In a text field Ctrl+Z must undo typing, not delete a transaction |
+| Import: validate everything, reject the whole file on any error | Import the good records, skip the bad | A half-imported backup is worse than none: the user can't tell what's missing. All or nothing, with the first 5 problems listed |
+| Import replaces (after a confirmation) | Merge with current data | Merging raises id conflicts and duplicates; a backup restore is expected to replace |
 | CSS bars (width = percentage) | A chart library; canvas | No library (course rule); each bar sits beside text or in a table with the same numbers, so it's accessible |
 
 ---
@@ -265,6 +281,8 @@ Each request times out after **8 seconds** (`Promise.race` with a `setTimeout`).
 | Date range | `dsa/sortedByDate.js` → `rangeByDate` | Two binary searches (lower and upper bound) + slice | O(log n + m) | O(m) | m = results; no full scan |
 | Category breakdown for reports | `state/selectors.js` → `categoryTotals` | Hash map: one pass, `Map.get/set` per transaction, then sort the categories | O(n + c log c) | O(c) | c ≤ 13 categories, so the sort is trivial; avoids one filter per category (O(n × c)) |
 | Month totals for 6 months | `state/selectors.js` → `monthlySeries` | 6 × (two binary searches + reduce) | O(6 log n + m) | O(m) | m = transactions in those months; never scans the whole history |
+| Undo / redo | `dsa/history.js` + `state/AppState.js` | Two stacks (arrays with `push`/`pop`) | O(1) per undo/redo/record (O(50) when the cap drops the oldest) | O(50) changes | LIFO is exactly undo's order |
+| Date-range filter (UI) | `views/transactions.js` → `state/selectors.js` → `filterTransactions` | Two binary searches, then `filter()` for type/category/text | O(log n + m) | O(m) | The range shrinks the list before the linear checks |
 | Lookup by id | `state/AppState.js` → `#transactionsById` | Hash map (`Map`) | O(1) average | O(n) | Edits and deletes come with an id |
 | Category check | `models/categories.js` | Hash set (`Set`) | O(1) | O(categories) | Runs for every record on load and import |
 | No duplicate recurring copies | `services/recurring.js` | `Set` of existing ids + predictable ids | O(n) to build, O(1) per check | O(n) | Idempotent: safe to run on every open |
@@ -279,6 +297,7 @@ Each request times out after **8 seconds** (`Promise.race` with a `setTimeout`).
 
 **Security**
 - User text is validated (`< >` refused in notes) and always shown through `el()` (`views/dom.js`), which only ever creates text nodes for strings. `innerHTML` is not used anywhere in the app.
+- **Imported files are untrusted:** size-capped (5 MB), parsed in a `try/catch`, every record validated, unknown fields dropped, the whole file rejected on any error, and a confirmation before anything is replaced. A test imports a note containing `<img src=x onerror=alert(1)>` and checks it's rejected.
 - Data loaded from localStorage is treated as untrusted and fully validated: it could have been edited in DevTools or corrupted.
 - The dev server refuses paths that escape `public/` (`/../package.json`).
 - **No secrets in the browser:** the currency API needs no key. Responses are validated (`base === 'INR'`, every rate a positive finite number) before use, and cached rates are validated again when read.
@@ -299,6 +318,8 @@ Each request times out after **8 seconds** (`Promise.race` with a `setTimeout`).
 | `sampleData.test.js` | Sample data passes import validation, is deterministic, never in the future |
 | `recurring.test.js` | Catch-up across months, 31st → 30/28, not before the day arrives, idempotent, deleted copy stays deleted, template edits affect future months only |
 | `currency.test.js` | `withTimeout`, both response formats, v2 → v1 fallback on 5xx and timeout, loading → ready, fresh cache skips the request, Retry forces one, offline with saved rates, error with none, offline browser sends nothing, one request for two loads, corrupt cache, friendly error text |
+| `history.test.js` | LIFO undo, redo after undo, a new change empties redo, the cap drops the oldest; AppState undo/redo of add/edit/delete, budgets and batches; `replaceAll` clears history; generated entries aren't undoable; 50-step default |
+| `importExport.test.js` | Export → import round trip is identical; not-JSON, other apps' JSON and files with bad records are rejected whole with numbered problems |
 | `selectors.test.js` (filters) | Type + category + text (note or category, any case, trimmed) + date range combine correctly; grouping by day |
 
 **Browser checks during development:** a small script drives headless Chrome through the DevTools Protocol (Node's built-in `WebSocket`, no packages): it loads each route, clicks through flows, reads `localStorage`, checks for console errors and horizontal overflow at 360px, and takes screenshots. `Emulation.setDeviceMetricsOverride` gives a true 360px viewport (Project 1 lesson: headless windows can't be narrower than ~500px).
@@ -316,6 +337,7 @@ Each request times out after **8 seconds** (`Promise.race` with a `setTimeout`).
 | Inserting into a sorted array shifts items, O(n) | Unnoticeable at personal scale | A balanced tree or a B-tree index (what databases use) |
 | Recurring entries are only generated when the app is opened | A month with the app never opened is caught up later, not on the day | With a backend, a scheduled job would generate them on time and could send reminders |
 | Exchange rates depend on a free third-party service | If both versions are down and nothing is cached, conversion is unavailable (rupee totals still work) | A small backend proxy that caches rates and can switch providers, and could use a keyed API safely |
+| Undo history is lost on reload | Can't undo yesterday's delete | Keep a persistent change log (event sourcing) with a server; also enables sync between devices |
 | Saves rewrite all data each time | Fine for thousands of records | Save only what changed (per-record keys or IndexedDB) |
 
 ---
@@ -335,6 +357,8 @@ Each request times out after **8 seconds** (`Promise.race` with a `setTimeout`).
 | 9 | The planned currency API had changed since planning | `api.frankfurter.app` now redirects to `.dev/v1`, which is deprecated and has no AED; the new v2 has AED but returned 521 errors 2 times out of 3 | Verified both before writing code, then used v2 with automatic v1 fallback, each with an 8 s timeout, plus a cache for offline. Also noticed v2 labels today's rates with tomorrow's date; the app shows the date as given rather than altering data |
 | 10 | After a successful Retry, focus jumped to the page heading | The Retry button only exists in the offline/error states, so it vanished on success | `retryRates` sets the one-time `pendingFocus` to the currency picker |
 | 11 | On a 360px phone, the category table's bars were cut off and the 6-month table hid two columns | Tables can't shrink below their content | Below 30rem the decorative bar column is hidden (the % column says the same); the 6-month table scrolls inside a focusable region with a visible "Scroll sideways" hint (Project 1 lesson) |
+| 12 | Undo had to be added late without breaking anything | The original brief put undo in Phase 6, after every feature that changes data | Planned for in Phase 1: all edits already went through `apply(change)` with self-describing change objects. Phase 6 added one field (`#history`), `undo()`/`redo()`, and `history.record()` inside `apply`. No view changed |
+| 13 | A date filter that ran on every keystroke would flash "0 results" | A date input fires `input` while the date is still incomplete | The date fields listen to `change` instead, and an incomplete date reads as "" (no limit). A From date after the To date shows a clear message instead of an unexplained empty list |
 
 ---
 
@@ -342,7 +366,7 @@ Each request times out after **8 seconds** (`Promise.race` with a `setTimeout`).
 
 *(Grows every phase. No fixed number: any question that is genuinely relevant to this project gets added.)*
 
-**Question count by complexity:** 1/5: 1 · 2/5: 14 · 3/5: 29 · 4/5: 11 · 5/5: 0 · **Total: 55**
+**Question count by complexity:** 1/5: 1 · 2/5: 16 · 3/5: 37 · 4/5: 12 · 5/5: 0 · **Total: 66**
 
 **Complexity rating** (how hard the question is to answer well in an interview):
 
@@ -518,3 +542,36 @@ A visual chart needs a text alternative anyway. The usual approach is a chart pl
 
 **Q55. How do you compute "spending by category" efficiently?** · *Complexity: 3/5*
 One pass with a `Map`: for each transaction, `map.set(category, (map.get(category) || 0) + amount)`. That's O(n), instead of filtering the list once per category (O(n × c)). Then the few categories are sorted by amount and each gets its share of the total. The month's transactions themselves come from two binary searches, not a full scan.
+
+**Q56. How does undo/redo work?** · *Complexity: 3/5*
+Two stacks of change objects. `apply(change)` pushes onto the undo stack and empties the redo stack. `undo()` pops the latest change, applies its inverse (`add` ↔ `remove`, `update` swaps `before`/`after`, a batch inverts its parts in reverse) and pushes it onto the redo stack. `redo()` pops from redo, re-applies it and pushes it back onto undo. Every operation is O(1).
+
+**Q57. Why does a new change clear the redo stack?** · *Complexity: 2/5*
+After undoing A and doing B, "redo A" would apply A on top of B, a sequence of events that never happened, and could conflict with B. Every editor (Word, VS Code) works this way.
+
+**Q58. Why store change objects instead of snapshots of the whole data?** · *Complexity: 3/5*
+A snapshot per step copies everything (thousands of records × 50 steps). A change object holds one record or two (before/after), so memory stays tiny. The trade-off is that every change type needs a correct inverse, which the round-trip tests prove: apply then invert must give byte-identical JSON.
+
+**Q59. Why is undo history cleared on import or reset?** · *Complexity: 3/5*
+Old steps refer to records by id. After a full replace those records may not exist, so undoing "edit transaction t-abc" would fail or corrupt data. Clearing is the honest option, and the import confirmation says so. As a second safety net, if an undo step ever can't be applied, the history is cleared rather than left pointing at missing records.
+
+**Q60. How do the keyboard shortcuts avoid clashing with normal typing?** · *Complexity: 3/5*
+One `keydown` listener on `document`. It ignores events whose target is an input, textarea, select or contenteditable (there, Ctrl+Z should undo the typing) and events while a dialog is open. It accepts Ctrl or ⌘ (so it works on Mac and Windows), `Shift+Z` or `Ctrl+Y` for redo, and calls `preventDefault()` so the browser doesn't do anything else with the key. The buttons advertise them with `aria-keyshortcuts`.
+
+**Q61. How do screen-reader users know an undo is possible?** · *Complexity: 3/5*
+After every change, the live region announces e.g. "Deleted: Rent, ₹15,000. Undo with Control+Z, or the Undo button." The Undo button's accessible name says what it would undo ("Undo: Deleted: Rent, ₹15,000"), and it starts with the visible word "Undo" (WCAG 2.5.3, label in name). When there's nothing to undo, the button is `disabled`.
+
+**Q62. How do you export data from a browser with no server?** · *Complexity: 3/5*
+`JSON.stringify` the state, wrap it in a `Blob` (a file in memory), create a temporary URL with `URL.createObjectURL`, and click a temporary `<a download="ledgerly-backup-2026-12-18.json">`. Then remove the link and `revokeObjectURL` to free the memory.
+
+**Q63. How do you import a file safely?** · *Complexity: 4/5*
+Treat it as hostile. Size cap (5 MB). Read it with `await file.text()`. `JSON.parse` inside `try/catch`. Run the same `validateSavedData` that guards localStorage: version check, every field's type and range, real dates, known categories, duplicate ids, notes without `<` or `>`. Unknown fields are dropped. If anything fails, nothing changes and the first five problems are listed ("Transaction 2 has an invalid date"). Only a fully valid file reaches a confirmation dialog, and only then is the data replaced.
+
+**Q64. Why reject the whole file instead of importing the valid records?** · *Complexity: 3/5*
+A partial import silently loses data. The user thinks they restored their backup, but some months are missing and totals are wrong. All-or-nothing with a clear list of problems lets them fix the file or choose another. Databases make the same choice with transactions (atomicity).
+
+**Q65. How does the date-range filter use binary search?** · *Complexity: 3/5*
+Transactions are always sorted by date. "From" uses a lower bound (first index with date ≥ From) and "To" an upper bound (first index with date > To); `slice(from, to)` is the range. That's O(log n) to find, plus the size of the result. The type, category and text checks then run only on that slice.
+
+**Q66. What's the difference between the `input` and `change` events, and where did it matter?** · *Complexity: 2/5*
+`input` fires on every edit; `change` fires when the value is committed (on blur, or on picking a date). For the text search I use `input` (live results). For the date fields I use `change`, because while someone is still typing a date it's incomplete, and filtering on every keystroke would flash empty results.

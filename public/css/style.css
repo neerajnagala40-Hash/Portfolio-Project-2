@@ -1200,6 +1200,18 @@ table {
   padding-left: var(--space-5);
 }
 
+kbd {
+  display: inline-block;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border-control);
+  border-bottom-width: 2px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-alt);
+  font: inherit;
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+
 /* 10. Utilities and reduced motion ------------------------------------------- */
 .visually-hidden {
   position: absolute !important;

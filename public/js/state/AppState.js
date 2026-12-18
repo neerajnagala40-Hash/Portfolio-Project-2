@@ -10,6 +10,8 @@
 import { Transaction } from '../models/Transaction.js';
 import { Budget } from '../models/Budget.js';
 import { insertSorted, indexOfRecord, rangeByDate } from '../dsa/sortedByDate.js';
+import { History } from '../dsa/history.js';
+import { invert } from './changes.js';
 
 export const DEFAULT_SETTINGS = Object.freeze({ currency: 'INR' });
 
@@ -25,8 +27,12 @@ export class AppState {
   #recurringLog = {};
   #settings = Object.assign({}, DEFAULT_SETTINGS);
   #listeners = new Set();
+  // Undo/redo (dsa/history.js). Phase 6 only had to add this field and the
+  // undo()/redo() methods: every edit already arrived as a change object.
+  #history;
 
-  constructor(data = {}) {
+  constructor(data = {}, { historyLimit } = {}) {
+    this.#history = new History(historyLimit);
     this.#load(data);
   }
 
@@ -94,8 +100,55 @@ export class AppState {
 
   apply(change) {
     this.#run(change);
+    this.#history.record(change);
     this.#emit({ type: 'apply', change });
     return change;
+  }
+
+  // Undo = apply the inverse of the latest change. Returns that change, or null.
+  undo() {
+    const change = this.#history.takeUndo();
+    if (!change) return null;
+    this.#runSafely(invert(change));
+    this.#emit({ type: 'undo', change });
+    return change;
+  }
+
+  // Redo = apply the undone change again. Returns it, or null.
+  redo() {
+    const change = this.#history.takeRedo();
+    if (!change) return null;
+    this.#runSafely(change);
+    this.#emit({ type: 'redo', change });
+    return change;
+  }
+
+  // If a history step can no longer be applied (it should never happen, but
+  // data could have changed outside the history), the history is cleared
+  // rather than left pointing at records that don't exist.
+  #runSafely(change) {
+    try {
+      this.#run(change);
+    } catch (error) {
+      this.#history.clear();
+      throw error;
+    }
+  }
+
+  get canUndo() {
+    return this.#history.canUndo;
+  }
+
+  get canRedo() {
+    return this.#history.canRedo;
+  }
+
+  get nextUndo() {
+    return this.#history.peekUndo();
+  }
+
+  get nextRedo() {
+    return this.#history.peekRedo();
   }
 
   #run(change) {
@@ -169,8 +222,11 @@ export class AppState {
   // ---------- Changes that are not user edits ----------
 
   // Replaces everything (import, sample data, reset).
+  // The undo history is cleared: undoing an edit made before an import would
+  // try to change records that no longer exist.
   replaceAll(data, reason = 'replace') {
     this.#load(data);
+    this.#history.clear();
     this.#emit({ type: 'replace', reason });
   }
 

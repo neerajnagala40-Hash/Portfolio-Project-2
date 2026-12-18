@@ -41,7 +41,12 @@ function renderResults(container, ctx) {
     : `${countText} in total`;
 
   let list;
-  if (ctx.state.transactionCount === 0) {
+  const backwards = filters.from && filters.to && filters.from > filters.to;
+  if (backwards) {
+    list = el('div', { class: 'empty-state empty-state--center' },
+      el('p', { class: 'amount--expense' }, 'The “From” date is after the “To” date, so nothing can match. Swap them or clear one.')
+    );
+  } else if (ctx.state.transactionCount === 0) {
     list = el('div', { class: 'empty-state empty-state--center' },
       el('p', null, 'No transactions yet.'),
       addTransactionButton(ctx, 'Add your first transaction')
@@ -95,6 +100,9 @@ export function render(main, ctx) {
     el('option', { value: 'income' }, 'Income only')
   );
   const categorySelect = el('select', { class: 'select', id: 'filter-category', value: filters.category }, categoryOptions());
+  // Date range: uses binary search on the date-sorted list (dsa/sortedByDate.js).
+  const fromInput = el('input', { class: 'input', id: 'filter-from', type: 'date', value: filters.from, max: ctx.today() });
+  const toInput = el('input', { class: 'input', id: 'filter-to', type: 'date', value: filters.to, max: ctx.today() });
 
   // Typing re-renders only the results, so the search box keeps focus and
   // the caret stays where it is.
@@ -116,6 +124,16 @@ export function render(main, ctx) {
     filters.category = categorySelect.value;
     renderResults(results, ctx);
   });
+  // "change", not "input": a date input fires input on every digit typed,
+  // before the date is complete. An incomplete date reads as "" (no limit).
+  fromInput.addEventListener('change', function onFrom() {
+    filters.from = fromInput.value;
+    renderResults(results, ctx);
+  });
+  toInput.addEventListener('change', function onTo() {
+    filters.to = toInput.value;
+    renderResults(results, ctx);
+  });
 
   main.append(
     pageHeader({
@@ -133,7 +151,9 @@ export function render(main, ctx) {
       },
       field('filter-text', 'Search notes and categories', textInput, 'filters__search'),
       field('filter-type', 'Type', typeSelect),
-      field('filter-category', 'Category', categorySelect)
+      field('filter-category', 'Category', categorySelect),
+      field('filter-from', 'From', fromInput),
+      field('filter-to', 'To', toInput)
       )
     ),
     results
