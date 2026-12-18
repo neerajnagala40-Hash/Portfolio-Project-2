@@ -3,12 +3,65 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Ledgerly</title>
+  <title>Ledgerly · Personal finance manager</title>
+  <meta name="description" content="Ledgerly: track income and expenses, set monthly budgets, see reports and convert currencies. Built with vanilla JavaScript, no framework.">
+  <meta name="theme-color" content="#3346c9">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/style.css">
+  <!-- type="module" scripts are deferred automatically: they run after the
+       HTML is parsed, so app.js can find every element below. -->
+  <script type="module" src="js/app.js"></script>
 </head>
 <body>
-  <main>
-    <h1>Ledgerly</h1>
-    <p>Phase 1: the data layer is ready. The app's screens arrive in Phase 2.</p>
+  <a class="skip-link" href="#main" id="skip-link">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="site-header__inner container">
+      <a class="brand" href="#/dashboard" aria-label="Ledgerly, go to dashboard">
+        <svg class="brand__logo" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><rect width="32" height="32" rx="8" fill="#3346c9"/><path d="M9 7v18h14" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M14 19l4-5 3 3 4-6" fill="none" stroke="#9fe0bf" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span class="brand__name">Ledgerly</span>
+      </a>
+
+      <div class="history-controls" role="group" aria-label="Undo and redo">
+        <button type="button" class="btn btn--ghost btn--small" id="undo-button" disabled aria-keyshortcuts="Control+Z Meta+Z">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 14L4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" /></svg>
+          <span>Undo</span>
+        </button>
+        <button type="button" class="btn btn--ghost btn--small" id="redo-button" disabled aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M15 14l5-5-5-5" /><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13" /></svg>
+          <span>Redo</span>
+        </button>
+      </div>
+
+      <nav class="main-nav" aria-label="Main">
+        <ul class="main-nav__list">
+          <li><a href="#/dashboard" data-route="dashboard">Dashboard</a></li>
+          <li><a href="#/transactions" data-route="transactions">Transactions</a></li>
+          <li><a href="#/budgets" data-route="budgets">Budgets</a></li>
+          <li><a href="#/reports" data-route="reports">Reports</a></li>
+          <li><a href="#/settings" data-route="settings">Settings</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <div class="container" id="banners"></div>
+
+  <!-- Every view renders into <main>. tabindex="-1" lets the skip link move focus here. -->
+  <main id="main" class="container main" tabindex="-1">
+    <noscript><p class="banner banner--error">Ledgerly needs JavaScript turned on.</p></noscript>
   </main>
+
+  <footer class="site-footer">
+    <div class="container site-footer__inner">
+      <p>Ledgerly keeps your data in this browser only. Export a backup from <a href="#/settings">Settings</a>.</p>
+      <p>Built with vanilla JavaScript · No framework · No tracking</p>
+    </div>
+  </footer>
+
+  <!-- Toasts are visual; the separate live region is what screen readers hear,
+       so each message is announced exactly once. -->
+  <div class="toast-region" id="toast-region"></div>
+  <div class="visually-hidden" id="announcer" aria-live="polite" aria-atomic="true"></div>
 </body>
 </html>

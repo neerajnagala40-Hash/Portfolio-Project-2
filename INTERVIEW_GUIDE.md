@@ -3,7 +3,7 @@
 > The code shows **what** exists. This guide records **why**, what was left out, and the trade-offs, so every decision can be explained in an interview.
 > Written **alongside** the code. Each section grows phase by phase.
 
-**Progress:** Phase 1 ✅
+**Progress:** Phase 1 ✅ · Phase 2 ✅
 
 > **Adapted for a front-end project with no backend.** Ledgerly has no server database or REST API, so §3 covers the *data design* (record shapes, the saved JSON, schema versions) and §4 covers the *external currency API and the app's own module API* (the public methods of `AppState` and the services).
 
@@ -17,7 +17,10 @@
 - *Users:* one person tracking their own money in Indian rupees, who wants budgets and reports without signing up anywhere.
 - *Recruiters/interviewers:* proof of deep JavaScript skill **without a framework**: classes and modules, a single source of truth, the command pattern, real data structures (stacks, binary search, hashing), async code with error states, and automated tests.
 
-**Main user flows:** *(filled in as the screens are built)*
+**Main user flows:**
+1. First visit → Dashboard welcome card → **Load sample data** (or start empty) → dashboard fills in.
+2. Dashboard → this month's income, expenses, net and savings rate → an over-budget warning → **View budgets**.
+3. Any page → nav (Dashboard · Transactions · Budgets · Reports · Settings) without a page reload; Back/Forward work; unknown addresses show "Page not found".
 
 ---
 
@@ -36,6 +39,18 @@
 └──────────────────────────────────────────────────────────────────────┘
 ```
 
+```
+ Phase 2+ (the page)
+┌──────────────────────────────────────────────────────────────────────┐
+│ index.html  ── loads ──▶ app.js (the only module that knows everything)│
+│                             │ builds ctx { state, today, convert,      │
+│                             │   openTransactionForm, deleteTransaction…}│
+│              router.js ◀────┤ hashchange → renderRoute(name)           │
+│              views/*.js ◀───┘ render(main, ctx)                         │
+│              views/dom.js (el), ui.js (toast, banner, dialog)          │
+└──────────────────────────────────────────────────────────────────────┘
+```
+
 **One-way data flow (the core idea):**
 
 ```
@@ -49,6 +64,8 @@
 
 - **Views never change data directly.** They build a *change* (`{ type: 'add', entity: 'transaction', item }`) and hand it to `AppState.apply`. One entry point means one place to save, one place to test and (Phase 6) one place to add undo.
 - **Pure logic never touches the page.** Everything in `utils/`, `models/`, `dsa/` and `state/` is plain JavaScript with no `document` or `localStorage`, so Node can test it.
+- **Views get a `ctx` object, not imports of each other.** `ctx` holds the state and the actions a view may trigger (`openTransactionForm`, `deleteTransaction`, `loadSampleData`, `convert`). Views stay small and swappable; only `app.js` wires things together.
+- **Rendering = rebuild the view.** On every state change the current view is rebuilt from the state (like a tiny `render(state)` in React, by hand). Simple and always correct; focus is preserved by remembering the focused element's `id` or `data-focus-key` and focusing its replacement.
 - **Dependency injection for storage.** `createStorage(backend)` receives the storage object. The app passes `window.localStorage`; tests pass a fake with the same three methods (`getItem`, `setItem`, `removeItem`).
 
 **Folder structure**
@@ -60,7 +77,12 @@
 | `public/js/models/` | `Transaction` and `Budget` classes (immutable) and the category lists |
 | `public/js/dsa/` | Data-structure code: binary search over sorted dates |
 | `public/js/state/` | `AppState` (single source of truth), change objects, the saved-data schema |
-| `public/js/services/` | Storage (localStorage) |
+| `public/js/services/` | Storage (localStorage), sample data |
+| `public/js/state/selectors.js` | Read-only calculations: month totals, category totals, budget progress, 6-month series |
+| `public/js/router.js` | Hash router: `parseRoute()` (pure, tested) and `startRouter()` |
+| `public/js/app.js` | Entry point: load → state → subscribe (save + re-render) → router |
+| `public/js/views/` | One module per screen (`render(main, ctx)`), plus `dom.js` (safe element builder), `ui.js` (toasts, banners, dialogs), `components.js` (shared pieces) |
+| `public/css/style.css` | Design tokens + components, mobile-first, 10 labelled sections |
 | `tests/` | `node:test` files, run with `npm test` |
 | `dev-server.mjs` | Local server using Node's core `http`, `fs`, `path`, `zlib` |
 | `package.json` | `"type": "module"`, two scripts, **zero dependencies** |
@@ -153,6 +175,13 @@
 | `node:test` + `node:assert` | Jest, Mocha | Built into Node, from the course, nothing to install |
 | Dev server with Node `http` | `npx serve`, `http-server`, Python | Course tool, zero dependencies, ~70 lines; also gzips like Render |
 | ISO date strings | `Date` objects | No time-zone shifts; they compare and sort as text |
+| Hash routing (`#/reports`) | History API (`/reports`) | The part after `#` never reaches the server, so a static host always serves `index.html` and a refresh can't 404. History routes need a server rewrite rule |
+| Re-render the whole view on change | Patch individual DOM nodes; a virtual DOM | Views are small (≤ a few hundred nodes); rebuilding is fast and can't get out of sync. Focus is restored by key |
+| `el()` helper that sets text with text nodes | `innerHTML` with template strings | `innerHTML` parses user text as HTML (XSS risk). The helper is ~60 lines and reads almost like markup |
+| `<dialog>` + `showModal()` | A custom modal `div`; `window.confirm` | Built-in focus trap, Esc to close, backdrop and focus return. `confirm()` can't be styled and its buttons only say OK/Cancel |
+| Seeded random sample data | `Math.random()`; a fixed JSON file | Same output every time (testable, repeatable screenshots), yet dates stay relative to today so the demo always looks current |
+| System font stack | A web font | Zero font downloads, no layout shift, native look on every OS |
+| CSS bars (width = percentage) | A chart library; canvas | No library (course rule); each bar sits beside text or in a table with the same numbers, so it's accessible |
 
 ---
 
@@ -166,6 +195,7 @@
 | A backend or database | One user, one browser: localStorage is enough. A deliberate scope decision (see §9 for what changes with a backend) |
 | TypeScript | Not practised in the course; JSDoc-style comments and validation at the boundaries cover the main risks |
 | Test libraries (Jest, Mocha) | `node:test` is built in and covers everything needed |
+| A virtual DOM / templating library | Rebuilding a small view from state is fast enough; `el()` gives safe templating |
 | npm packages of any kind | `package.json` has zero dependencies: nothing to install, audit or keep updated |
 
 ---
@@ -188,7 +218,7 @@
 ## 8. Security, testing and deployment
 
 **Security**
-- User text is validated (`< >` refused in notes) and will always be shown with `textContent`, never `innerHTML`.
+- User text is validated (`< >` refused in notes) and always shown through `el()` (`views/dom.js`), which only ever creates text nodes for strings. `innerHTML` is not used anywhere in the app.
 - Data loaded from localStorage is treated as untrusted and fully validated: it could have been edited in DevTools or corrupted.
 - The dev server refuses paths that escape `public/` (`/../package.json`).
 
@@ -203,6 +233,11 @@
 | `sortedByDate.test.js` | Lower/upper bound, stable insert, inclusive ranges |
 | `appState.test.js` | add/update/remove, a change + its inverse restores data exactly, listeners |
 | `storage.test.js` | Save/load round trip, corrupt data moved aside, full and blocked storage, schema checks |
+| `router.test.js` | Hash parsing: default, case, trailing slash, unknown routes |
+| `selectors.test.js` | Month boundaries (1st and 31st), totals, savings rate with no income, category totals, budget levels at 79/80/100/101% |
+| `sampleData.test.js` | Sample data passes import validation, is deterministic, never in the future |
+
+**Browser checks during development:** a small script drives headless Chrome through the DevTools Protocol (Node's built-in `WebSocket`, no packages): it loads each route, clicks through flows, reads `localStorage`, checks for console errors and horizontal overflow at 360px, and takes screenshots. `Emulation.setDeviceMetricsOverride` gives a true 360px viewport (Project 1 lesson: headless windows can't be narrower than ~500px).
 
 **Deployment:** *(Phase 8)*
 
@@ -223,6 +258,9 @@
 
 | # | Problem | Cause | Fix |
 |---|---|---|---|
+| 1 | The "Skip to main content" link would have shown "Page not found" | A skip link is `href="#main"`, but in a hash router every hash change is treated as a route, so `#main` looked like a page called "main" | The link's click handler calls `event.preventDefault()` and focuses `<main>` directly, leaving the URL alone. Found while designing the router |
+| 2 | A seeded random generator for sample data could silently lose precision | The common LCG constant (1103515245 × a 31-bit seed) exceeds 2⁵³, where JavaScript numbers stop being exact integers | Switched to Park–Miller (`seed × 16807 % 2147483647`): the largest product is about 3.6 × 10¹³, far below 2⁵³ |
+| 3 | Rebuilding a view after a change lost keyboard focus (e.g. after editing via a row's Edit button) | `replaceChildren()` removes the focused element, so focus falls back to `<body>` | Before re-rendering, remember the focused element's `id` or `data-focus-key`; afterwards, focus the new element with the same key |
 
 ---
 
@@ -230,7 +268,7 @@
 
 *(Grows every phase. No fixed number: any question that is genuinely relevant to this project gets added.)*
 
-**Question count by complexity:** 1/5: 1 · 2/5: 5 · 3/5: 9 · 4/5: 2 · 5/5: 0 · **Total: 17**
+**Question count by complexity:** 1/5: 1 · 2/5: 8 · 3/5: 15 · 4/5: 4 · 5/5: 0 · **Total: 28**
 
 **Complexity rating** (how hard the question is to answer well in an interview):
 
@@ -292,3 +330,36 @@ Browsers refuse to load ES modules from `file://` URLs, so opening `index.html` 
 
 **Q17. How do you stop the dev server from serving files outside `public/`?** · *Complexity: 4/5*
 A request like `/../package.json` could escape the folder after `path.join` resolves the `..`. The server joins the path, then checks the result still starts with the `public/` folder path plus a separator (so `public-secrets/` can't match by prefix) and refuses anything else. `new URL()` also normalises `..` before the check, so both layers would have to fail.
+
+**Q18. Why hash routing instead of the History API?** · *Complexity: 3/5*
+Everything after `#` stays in the browser and is never sent to the server. On a static host like Render, every URL therefore loads the same `index.html`, and refreshing `#/reports` can't 404. With History routes (`/reports`), the server must be told to send `index.html` for every path (a rewrite rule). The trade-off is slightly less tidy URLs, which doesn't matter for a personal app.
+
+**Q19. How does your router work?** · *Complexity: 2/5*
+One `hashchange` listener. A pure function `parseRoute(hash)` turns `#/Reports/` into `reports` (tested in Node). The app looks the name up in a `VIEWS` object; unknown names render a "Not found" view. An empty hash is replaced (`location.replace`) with `#/dashboard`, so it doesn't add a Back-button entry. Links are plain `<a href="#/budgets">`, so Back/Forward, new tabs and bookmarks all just work.
+
+**Q20. What should happen to keyboard focus when a single-page app changes route?** · *Complexity: 3/5*
+A real page load puts screen-reader users at the top of the new page. A SPA only swaps content, so they'd stay on the link they clicked, with no idea anything changed. After each route change I update `document.title`, scroll to the top and move focus to the new `<h1>` (which has `tabindex="-1"` so it can take focus from code but isn't in the Tab order). On the very first load I don't move focus, so the page behaves normally.
+
+**Q21. How do you prevent XSS without a framework?** · *Complexity: 3/5*
+Frameworks escape text automatically; by hand, the rule is: never put user data into `innerHTML`. My `el()` helper adds strings as text nodes, which the browser never parses as HTML, so a note like `<img src=x onerror=alert(1)>` would show as literal text. As a second layer, validation refuses `<` and `>` in notes, and imported files are fully validated before use.
+
+**Q22. Why use the `<dialog>` element for forms and confirmations?** · *Complexity: 2/5*
+`showModal()` gives, for free: focus trapped inside the dialog, Esc to close, a backdrop, the rest of the page made inert, and focus returned to the opener on close. Building that by hand is error-prone. I use it instead of `window.confirm()` too, because `confirm()` blocks the page, can't be styled, and its buttons can only say OK/Cancel instead of "Replace all data".
+
+**Q23. Your skip link broke in a hash router. Why, and how did you fix it?** · *Complexity: 4/5*
+A skip link is `<a href="#main">`. In a hash router, every hash change is a route change, so clicking it would navigate to a route called "main" and show "Page not found". The fix: its click handler calls `preventDefault()` and focuses `<main>` (which has `tabindex="-1"`) directly. Focus moves, the URL doesn't change, and the router never sees it.
+
+**Q24. How did you make the sample data realistic but repeatable?** · *Complexity: 3/5*
+A seeded pseudo-random generator (Park–Miller: `seed = seed × 16807 mod 2³¹−1`) picks amounts and notes, so the same seed always gives the same data, which means it's testable and screenshots are repeatable. Dates are generated relative to *today* (the last three months), so the demo always looks current. I chose Park–Miller because its multiplication stays below 2⁵³, where JavaScript integers are exact; a common LCG constant would overflow that and silently lose precision.
+
+**Q25. You rebuild the whole view after every change. Isn't that slow, and what about focus?** · *Complexity: 4/5*
+A view here is a few hundred elements; rebuilding takes a couple of milliseconds, well under one frame, and it can never show stale data, which is the main bug class of hand-patched DOM. The real cost is focus: the focused button is destroyed. So before re-rendering I record the focused element's `id` or `data-focus-key` (e.g. `edit-t-abc`), and afterwards focus the new element with the same key. That's the same idea as React's `key` prop. If the list grew to thousands of rows, I'd render only the visible rows or patch just the list.
+
+**Q26. Why pass views a `ctx` object instead of letting them import what they need?** · *Complexity: 3/5*
+Views only *describe* the screen and call actions like `ctx.deleteTransaction(t)`. They don't import storage, other views or the router. So the wiring lives in one place (`app.js`), views are easy to change or replace, and an action like "delete" behaves identically wherever it's triggered (dashboard or transactions list). It's lightweight dependency injection.
+
+**Q27. How do screen-reader users find out something happened, like a deletion?** · *Complexity: 3/5*
+A visually hidden `aria-live="polite"` region. Writing text into it makes screen readers read it when they're idle. Two details: I clear it and set the text after a short delay, because a live region only speaks when its content *changes* (the same message twice would be silent); and the visible toast has no live role, so the message isn't read twice.
+
+**Q28. What is the savings rate when there's no income?** · *Complexity: 2/5*
+Undefined. Net ÷ income would divide by zero and give `Infinity` or `NaN`. `savingsRate()` returns `null` when income is 0, and the UI shows "—" with the hint "No income this month yet". A test covers it.

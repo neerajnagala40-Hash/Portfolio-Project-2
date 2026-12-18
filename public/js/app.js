@@ -1,0 +1,168 @@
+// Ledgerly entry point: connects the pure logic (state, services) to the page.
+//
+// This is the only module that knows about everything. It:
+//   1. loads saved data and builds the AppState,
+//   2. saves and re-renders whenever the state changes,
+//   3. runs the router, which picks the view to render into <main>,
+//   4. gives views a `ctx` object of actions (open the form, delete, …),
+//      so views never import storage or touch other views directly.
+
+import { AppState } from './state/AppState.js';
+import { createStorage, StorageFullError } from './services/storage.js';
+import { buildSampleData } from './services/sampleData.js';
+import { startRouter } from './router.js';
+import { todayISO } from './utils/dates.js';
+import { showToast, showBanner, removeBanner, confirmDialog } from './views/ui.js';
+import * as dashboard from './views/dashboard.js';
+import * as notFound from './views/notFound.js';
+import { makePlaceholder } from './views/placeholder.js';
+
+const VIEWS = {
+  dashboard,
+  transactions: makePlaceholder('Transactions', 3),
+  budgets: makePlaceholder('Budgets', 4),
+  reports: makePlaceholder('Reports', 5),
+  settings: makePlaceholder('Settings', 6)
+};
+
+// ---------- 1. Load ----------
+
+// Why a try/catch around just reading `window.localStorage`: in some browsers
+// with storage blocked, touching the property itself throws a SecurityError.
+function getLocalStorage() {
+  try {
+    return window.localStorage;
+  } catch (error) {
+    return null;
+  }
+}
+
+const storage = createStorage(getLocalStorage());
+const loaded = storage.load();
+const state = new AppState(loaded.data || {});
+
+if (loaded.status === 'corrupt') {
+  showBanner('load', 'warning',
+    `Your saved data couldn\u2019t be read, so Ledgerly started fresh. A copy was kept in this browser (key \u201cledgerly:corrupt-backup\u201d). Details: ${loaded.error.problems.join(' ')}`);
+} else if (loaded.status === 'unavailable') {
+  showBanner('storage', 'warning',
+    'This browser is blocking storage, so changes won\u2019t be kept after you close the tab. Export a backup from Settings to keep your data.');
+}
+
+// ---------- 2. Save and re-render on every change ----------
+
+function save() {
+  try {
+    storage.save(state.toJSON());
+    removeBanner('storage');
+  } catch (error) {
+    showBanner('storage', 'error', error instanceof StorageFullError
+      ? 'Browser storage is full, so your latest change wasn\u2019t saved. Export a backup from Settings, then delete old entries.'
+      : 'Changes can\u2019t be saved in this browser (storage is blocked). Export a backup from Settings to keep your data.');
+  }
+}
+
+let currentRoute = null;
+
+state.subscribe(function onStateChange() {
+  save();
+  if (currentRoute) {
+    renderRoute(currentRoute, false);
+  }
+});
+
+// ---------- 3. Render the current route ----------
+
+const main = document.getElementById('main');
+
+// Re-rendering replaces the view's elements, so the focused button would
+// disappear. Before re-rendering we remember it by id or data-focus-key,
+// then focus the new element with the same key.
+function rememberFocus() {
+  const active = document.activeElement;
+  if (!active || !main.contains(active)) return null;
+  if (active.id) return `#${CSS.escape(active.id)}`;
+  if (active.dataset.focusKey) return `[data-focus-key="${CSS.escape(active.dataset.focusKey)}"]`;
+  return null;
+}
+
+function restoreFocus(selector) {
+  if (!selector) return;
+  const target = main.querySelector(selector);
+  if (target) target.focus({ preventScroll: true });
+}
+
+function renderRoute(name, isNavigation) {
+  const view = VIEWS[name] || notFound;
+  const focusSelector = isNavigation ? null : rememberFocus();
+
+  main.replaceChildren();
+  view.render(main, ctx, name);
+  document.title = `${view.title} \u00b7 Ledgerly`;
+
+  document.querySelectorAll('.main-nav a').forEach(function markCurrent(link) {
+    if (link.dataset.route === name) {
+      link.setAttribute('aria-current', 'page');
+    } else {
+      link.removeAttribute('aria-current');
+    }
+  });
+
+  if (isNavigation) {
+    // Like a real page load: start at the top and tell screen readers where we are.
+    window.scrollTo(0, 0);
+    const heading = document.getElementById('page-title');
+    if (heading && currentRoute !== null) heading.focus();
+  } else {
+    restoreFocus(focusSelector);
+  }
+  currentRoute = name;
+}
+
+// ---------- 4. Actions views can call ----------
+
+const ctx = {
+  state,
+
+  // A function, not a value: the app may stay open past midnight.
+  today: function today() {
+    return todayISO();
+  },
+
+  // Converted amount for display, e.g. "≈ $1,234.56" (Phase 5).
+  convert: function convert() {
+    return null;
+  },
+
+  openTransactionForm: function openTransactionForm() {
+    window.location.hash = '#/transactions';
+  },
+
+  deleteTransaction: function deleteTransaction() {},
+
+  loadSampleData: async function loadSampleData() {
+    if (!state.isEmpty) {
+      const ok = await confirmDialog({
+        title: 'Replace your data with sample data?',
+        message: 'All current transactions and budgets will be replaced. Export a backup first if you want to keep them.',
+        confirmLabel: 'Replace with sample data',
+        danger: true
+      });
+      if (!ok) return;
+    }
+    // Keep the user's settings (e.g. display currency) when swapping data.
+    state.replaceAll(Object.assign(buildSampleData(todayISO()), { settings: state.settings }), 'sample');
+    showToast('Sample data loaded: about three months of entries and budgets.');
+  }
+};
+
+// The skip link points at #main, but in a hash router that would look like a
+// route change. So it moves focus itself and leaves the URL alone.
+document.getElementById('skip-link').addEventListener('click', function skipToMain(event) {
+  event.preventDefault();
+  main.focus();
+});
+
+startRouter(function onRoute(name) {
+  renderRoute(name, true);
+});
