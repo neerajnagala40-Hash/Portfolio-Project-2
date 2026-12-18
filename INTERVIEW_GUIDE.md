@@ -3,7 +3,7 @@
 > The code shows **what** exists. This guide records **why**, what was left out, and the trade-offs, so every decision can be explained in an interview.
 > Written **alongside** the code. Each section grows phase by phase.
 
-**Progress:** Phase 1 ✅ · Phase 2 ✅ · Phase 3 ✅ · Phase 4 ✅ · Phase 5 ✅ · Phase 6 ✅ · Phase 7 ✅ · Phase 8 ✅ (deploy after the owner's review)
+**Progress:** Phase 1 ✅ · Phase 2 ✅ · Phase 3 ✅ · Phase 4 ✅ · Phase 5 ✅ · Phase 6 ✅ · Phase 7 ✅ · Phase 8 ✅ · **Live:** https://ledgerly-vmp5.onrender.com
 
 > **Adapted for a front-end project with no backend.** Ledgerly has no server database or REST API, so §3 covers the *data design* (record shapes, the saved JSON, schema versions) and §4 covers the *external currency API and the app's own module API* (the public methods of `AppState` and the services).
 
@@ -350,7 +350,7 @@ Each request times out after **8 seconds** (`Promise.race` with a `setTimeout`).
 | Headers | CSP + `nosniff` + referrer policy + `X-Frame-Options` (in `render.yaml`) | Security, see above |
 | Config file | `render.yaml` (Blueprint) | The deploy settings are in the repo, reviewable and reproducible |
 
-Every push to `main` redeploys. Render serves files over HTTPS with compression and a CDN. Because routing uses the hash (`#/reports`), the server only ever receives `/`, so no rewrite rules are needed for deep links or refreshes.
+**Live:** https://ledgerly-vmp5.onrender.com. Checked after deploy: the headers arrive, files outside `public/` return 404, Lighthouse (mobile) 99–100 / 100 / 100 / 100 with CLS 0. Every push to `main` redeploys. Render serves files over HTTPS with compression and a CDN. Because routing uses the hash (`#/reports`), the server only ever receives `/`, so no rewrite rules are needed for deep links or refreshes.
 
 **Fresh-clone rehearsal** (Project 1 lesson: only committed files exist on Render): `git clone` into an empty folder, `npm test` (passes with no `npm install`, because there are no dependencies), then serve `public/` from the clone and load every route. This caught stray test screenshots that had been committed by mistake; they were removed and `/*.png` added to `.gitignore`.
 

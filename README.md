@@ -4,7 +4,7 @@
 
 Track income and expenses, set monthly budgets, see where your money goes, view totals in nine currencies with live exchange rates, and undo anything. Your data stays in your browser.
 
-**Live demo:** _link added after deployment_ · Click **Load sample data** on the dashboard to explore with three months of example entries.
+**Live demo:** [ledgerly-vmp5.onrender.com](https://ledgerly-vmp5.onrender.com) · Click **Load sample data** on the dashboard to explore with three months of example entries.
 
 ![Ledgerly dashboard showing monthly income, expenses, net balance, savings rate, an over-budget warning, recent transactions and top spending categories](docs/screenshots/dashboard.png)
 
