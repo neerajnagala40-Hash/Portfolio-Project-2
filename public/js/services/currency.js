@@ -32,6 +32,10 @@ export const V1_URL = `https://api.frankfurter.dev/v1/latest?base=INR&symbols=${
 
 export const RATES_CACHE_KEY = 'ledgerly:rates';
 export const TIMEOUT_MS = 8000;
+// Found in the quality pass: v2 sometimes hangs instead of failing. Giving it
+// the full 8 s meant users waited 8 s before the fallback even started, so
+// the primary gets 3 s; the reliable fallback keeps the full 8 s.
+export const PRIMARY_TIMEOUT_MS = 3000;
 // ECB rates change once per working day, so a few hours is plenty fresh.
 export const FRESH_FOR_MS = 6 * 60 * 60 * 1000;
 
@@ -113,7 +117,7 @@ async function getJSON(fetchFn, url, timeoutMs) {
 // Tries v2, then v1. Resolves to { base, date, rates } or rejects with the last error.
 export async function fetchRates(fetchFn, timeoutMs = TIMEOUT_MS) {
   try {
-    return parseV2(await getJSON(fetchFn, V2_URL, timeoutMs));
+    return parseV2(await getJSON(fetchFn, V2_URL, Math.min(PRIMARY_TIMEOUT_MS, timeoutMs)));
   } catch (firstError) {
     // Any failure (network, timeout, 5xx, bad JSON) → try the older endpoint.
     // If that fails too, its error propagates to the caller.

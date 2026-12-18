@@ -13,6 +13,13 @@ export const title = 'Transactions';
 // during this visit (they're view settings, so they're not saved or undone).
 let filters = Object.assign({}, EMPTY_FILTERS);
 
+// Why show 50 at a time: a year of entries is 1,000+ rows. Rendering them
+// all makes every re-render slower and the page very long. The newest 50
+// are shown first; "Show more" adds 50 more. Totals and counts always
+// cover every match, not just the visible rows.
+const PAGE_SIZE = 50;
+let visibleCount = PAGE_SIZE;
+
 function categoryOptions() {
   function toOptions(list) {
     return list.map(function toOption(name) { return el('option', { value: name }, name); });
@@ -57,7 +64,10 @@ function renderResults(container, ctx) {
       el('button', { type: 'button', class: 'btn btn--secondary', onClick: function clear() { clearFilters(ctx); } }, 'Clear filters')
     );
   } else {
-    list = groupByDateNewestFirst(results).map(function toGroup(group) {
+    // The list is oldest first, so the newest N are the last N.
+    const shown = results.slice(-visibleCount);
+    const hidden = results.length - shown.length;
+    list = groupByDateNewestFirst(shown).map(function toGroup(group) {
       const headingId = `day-${group.date}`;
       return el('section', { 'aria-labelledby': headingId },
         el('h3', { class: 'tx-group__date', id: headingId }, formatDisplayDate(group.date)),
@@ -66,6 +76,18 @@ function renderResults(container, ctx) {
         }))
       );
     });
+    if (hidden > 0) {
+      list.push(el('div', { class: 'empty-state empty-state--center', style: { paddingBlock: '1rem' } },
+        el('button', {
+          type: 'button', class: 'btn btn--secondary', id: 'show-more',
+          onClick: function showMore() {
+            visibleCount += PAGE_SIZE;
+            renderResults(container, ctx);
+            document.getElementById(hidden > PAGE_SIZE ? 'show-more' : 'filter-text').focus();
+          }
+        }, `Show ${Math.min(PAGE_SIZE, hidden)} more (${hidden} older not shown)`)
+      ));
+    }
   }
 
   container.replaceChildren(
@@ -80,6 +102,7 @@ function renderResults(container, ctx) {
 
 function clearFilters(ctx) {
   filters = Object.assign({}, EMPTY_FILTERS);
+  visibleCount = PAGE_SIZE;
   // Re-render the whole view so every control shows its reset value.
   const main = document.getElementById('main');
   main.replaceChildren();
@@ -108,10 +131,12 @@ export function render(main, ctx) {
   // the caret stays where it is.
   textInput.addEventListener('input', function onText() {
     filters.text = textInput.value;
+    visibleCount = PAGE_SIZE;
     renderResults(results, ctx);
   });
   typeSelect.addEventListener('change', function onType() {
     filters.type = typeSelect.value;
+    visibleCount = PAGE_SIZE;
     // A category from the other type can't match anything: reset it.
     if (filters.category !== 'all' && filters.type !== 'all' && !isValidCategory(filters.type, filters.category)) {
       filters.category = 'all';
@@ -122,16 +147,19 @@ export function render(main, ctx) {
   });
   categorySelect.addEventListener('change', function onCategory() {
     filters.category = categorySelect.value;
+    visibleCount = PAGE_SIZE;
     renderResults(results, ctx);
   });
   // "change", not "input": a date input fires input on every digit typed,
   // before the date is complete. An incomplete date reads as "" (no limit).
   fromInput.addEventListener('change', function onFrom() {
     filters.from = fromInput.value;
+    visibleCount = PAGE_SIZE;
     renderResults(results, ctx);
   });
   toInput.addEventListener('change', function onTo() {
     filters.to = toInput.value;
+    visibleCount = PAGE_SIZE;
     renderResults(results, ctx);
   });
 
@@ -164,4 +192,5 @@ export function render(main, ctx) {
 // For tests and for app.js (e.g. after an import, old filters may hide everything).
 export function resetFilters() {
   filters = Object.assign({}, EMPTY_FILTERS);
+  visibleCount = PAGE_SIZE;
 }

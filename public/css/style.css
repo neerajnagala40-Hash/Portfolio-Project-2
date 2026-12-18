@@ -172,6 +172,10 @@ table {
 
 .main {
   flex: 1;
+  /* The view is rendered by JavaScript after load. Reserving a full screen
+     keeps the footer below the fold, so it doesn't jump down when the view
+     appears (Lighthouse measured CLS 0.12 from exactly that). */
+  min-height: 100vh;
   padding-block: var(--space-5) var(--space-7);
 }
 
@@ -201,6 +205,12 @@ table {
 
 .section {
   margin-top: var(--space-6);
+}
+
+.section__header a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.5rem; /* 24px target (WCAG 2.5.8) */
 }
 
 .section__header {
@@ -593,6 +603,17 @@ table {
 
 .select {
   padding-right: var(--space-6);
+}
+
+/* Fields always show the ring when focused (even after a click): you need to
+   see where you're typing. Also fixes date inputs, where Chrome focuses the
+   day/month/year parts inside its shadow DOM, so the field itself never
+   matches :focus or :focus-visible; :focus-within does. */
+.input:focus,
+.input:focus-within,
+.select:focus {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 
 .input[aria-invalid="true"],
@@ -1198,6 +1219,14 @@ table {
 .error-list {
   margin-top: var(--space-2);
   padding-left: var(--space-5);
+}
+
+.shortcut-list {
+  display: grid;
+  gap: var(--space-2);
+  padding: 0;
+  list-style: none;
+  line-height: 1.9;
 }
 
 kbd {

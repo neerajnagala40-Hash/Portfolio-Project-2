@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createRatesService, fetchRates, withTimeout, parseV1, parseV2, TimeoutError, RatesError,
-  RATES_CACHE_KEY, V1_URL, V2_URL, FRESH_FOR_MS
+  RATES_CACHE_KEY, V1_URL, V2_URL, FRESH_FOR_MS, PRIMARY_TIMEOUT_MS, TIMEOUT_MS
 } from '../public/js/services/currency.js';
 import { createMemoryBackend } from '../public/js/services/storage.js';
 
@@ -135,4 +135,15 @@ test('network errors get a plain-language message', async function () {
   const state = await service.load();
   assert.ok(state.error instanceof RatesError);
   assert.match(state.error.message, /couldn’t be reached/);
+});
+
+test('a hanging primary only delays the fallback by the short primary timeout', async function () {
+  assert.ok(PRIMARY_TIMEOUT_MS < TIMEOUT_MS);
+  const started = Date.now();
+  const fetchFn = fakeFetch({
+    [V2_URL]: function () { return new Promise(function () {}); },
+    [V1_URL]: function () { return respond(V1_BODY); }
+  });
+  await fetchRates(fetchFn, 50);
+  assert.ok(Date.now() - started < 1000);
 });

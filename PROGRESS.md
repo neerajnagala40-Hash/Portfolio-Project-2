@@ -3,7 +3,7 @@
 > **Read this first when coming back to the project**, then `PROJECT_SPEC.md`. This file records what's done, what's next, every decision so far, and how to pick up where we left off. It is updated at the end of every phase and whenever a decision is made.
 
 **Last updated:** 2026-12-18
-**Current status:** Phases 1–6 ✅ done (committed locally). **Next up: Phase 7 (quality pass).** Nothing is pushed until the owner's final review.
+**Current status:** Phases 1–7 ✅ done (committed locally). **Next up: Phase 8 (README, deploy prep, owner review).** Nothing is pushed until the owner's final review.
 
 ---
 
@@ -18,8 +18,8 @@
 | 4 | Budgets + recurring entries | ✅ Done | 2026-12-18 |
 | 5 | Reports + currency conversion | ✅ Done | 2026-12-18 |
 | 6 | Undo/redo stacks + binary-search date range + import/export | ✅ Done | 2026-12-18 |
-| 7 | Quality pass + `TESTING.md` | ⬜ Next | |
-| 8 | Render deploy + README + guide finished → owner checks → push → `v1-live` | ⬜ | |
+| 7 | Quality pass + `TESTING.md` | ✅ Done | 2026-12-18 |
+| 8 | Render deploy + README + guide finished → owner checks → push → `v1-live` | ⬜ Next | |
 
 Full details of every phase: `PROJECT_SPEC.md` §5.
 
@@ -53,6 +53,8 @@ Full details of every phase: `PROJECT_SPEC.md` §5.
 | Currency API | Frankfurter **v2** first, automatic **v1** fallback; 8 s timeout each; rates cached 6 h; currencies INR, USD, EUR, GBP, AED, SGD, AUD, CAD, JPY (AED only via v2) | Phase 5, 2026-12-18 |
 | Import | All-or-nothing validation, then "Replace all current data?"; replaces (no merge); 5 MB cap | Phase 6, 2026-12-18 |
 | Reset | Deletes data **and** settings, after a confirmation; not undoable | Phase 6, 2026-12-18 |
+| Long lists | Transactions show the newest 50, "Show 50 more" | Phase 7, 2026-12-18 |
+| API timeouts | Primary (v2) 3 s, fallback (v1) 8 s | Phase 7, 2026-12-18 |
 | Recurring bookkeeping | A separate `recurringLog` (template id → last month generated), so a deleted generated entry is never re-created | Phase 1, 2026-12-18 |
 
 ---
@@ -80,6 +82,7 @@ Once Phase 1 exists: `npm test` runs the tests, and `npm start` runs the app at 
 - **Phase 4:** `services/recurring.js` (catch-up, clamping, predictable ids, `recurringLog`; runs on open and on `visibilitychange`), budgets view (month switcher, tiles, green/amber/red bars, set/edit/remove, copy last month as one batch), budget dialog, `pendingFocus` hint. 72 tests. Guide: 45 questions, 7 challenges.
 - **Phase 5:** Frankfurter verified (v2 current + AED but flaky; v1 stable, deprecated, no AED) → `services/currency.js` with v2→v1 fallback, 8 s timeout, 6 h cache, 4 states, shared in-flight request, `online` retry. Reports view (month switcher, tiles with "≈" conversions, category tables with CSS bars, 6-month table), currency picker shared with Settings. Small-screen table fixes. 84 tests. Guide: 55 questions, 11 challenges.
 - **Phase 6:** `dsa/history.js` (two stacks, cap 50) + `AppState.undo/redo` (history cleared on replaceAll); header buttons with descriptive names, toasts with Undo/Redo, shortcuts (ignored in fields/dialogs); From/To date filter (binary search, `change` event, backwards-range message); `services/importExport.js` + Settings view (export via Blob, import with full validation + confirmation, sample data, reset, storage use, shortcuts table). Placeholder view removed. 97 tests. Guide: 66 questions, 13 challenges.
+- **Phase 7 (quality pass):** contrast script (39 pairs, all pass); 4 widths × 6 routes (overflow, ids, names, target size, h1); scripted keyboard walk (computed outlines); Lighthouse mobile 99/100/100/100, CLS 0, LCP 1.8 s on all 5 pages; reduced motion; corrupt-storage and API failure paths. Fixes: date-input focus ring (`:focus-within`), v2 hanging → 3 s primary timeout, CLS footer jump (`min-height`), 24 px link targets, dev server `no-cache`, "Show 50 more" paging, shortcuts list on phones. `TESTING.md` written (13 sections). 98 tests. Guide: 74 questions, 20 challenges.
 
 ### 2026-12-18: Planning (done from the Project 1 session)
 - Read both course PDFs; checked the Project 2 brief against them, item by item.

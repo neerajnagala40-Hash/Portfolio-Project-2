@@ -3,7 +3,7 @@
 > The code shows **what** exists. This guide records **why**, what was left out, and the trade-offs, so every decision can be explained in an interview.
 > Written **alongside** the code. Each section grows phase by phase.
 
-**Progress:** Phase 1 ✅ · Phase 2 ✅ · Phase 3 ✅ · Phase 4 ✅ · Phase 5 ✅ · Phase 6 ✅
+**Progress:** Phase 1 ✅ · Phase 2 ✅ · Phase 3 ✅ · Phase 4 ✅ · Phase 5 ✅ · Phase 6 ✅ · Phase 7 ✅
 
 > **Adapted for a front-end project with no backend.** Ledgerly has no server database or REST API, so §3 covers the *data design* (record shapes, the saved JSON, schema versions) and §4 covers the *external currency API and the app's own module API* (the public methods of `AppState` and the services).
 
@@ -244,6 +244,8 @@ Each request times out after **8 seconds** (`Promise.race` with a `setTimeout`).
 | Budget id = month + category | A random id plus a uniqueness check | The rule "one per category per month" is enforced by the key itself; setting it again can only replace |
 | Copy last month's budgets as one batch change | One change per budget | One Undo removes all copied budgets, which matches what the user did (one click) |
 | Budget thresholds 80% / 100% | Only "over" | Amber at 80% warns before it's too late; red only when actually over. Each state also has a text badge, so colour isn't the only signal (WCAG 1.4.1) |
+| Primary API gets 3 s, fallback 8 s | 8 s for both | A hanging primary would otherwise delay every first load by 8 s |
+| Show 50 transactions at a time | Render everything; virtual scrolling | Keeps re-renders fast and the page usable; simpler than virtual scrolling, which is overkill at this size |
 | Frankfurter v2 with automatic v1 fallback | v1 only; v2 only; a keyed API (Open Exchange Rates, etc.) | v2 is current and has AED but was unreliable when tested; v1 is reliable but deprecated. Trying both keeps a public demo working when one is down or retired. A keyed API is impossible on a static site |
 | Cache rates for 6 hours, keep the last good rates for offline | Fetch on every visit; no cache | ECB rates change once a day; fewer requests, instant reports, and a useful offline state |
 | Rates fetched only when a non-INR currency is chosen | Fetch on every load | Most visits never need them; no network traffic until the user asks |
@@ -322,6 +324,19 @@ Each request times out after **8 seconds** (`Promise.race` with a `setTimeout`).
 | `importExport.test.js` | Export → import round trip is identical; not-JSON, other apps' JSON and files with bad records are rejected whole with numbered problems |
 | `selectors.test.js` (filters) | Type + category + text (note or category, any case, trimmed) + date range combine correctly; grouping by day |
 
+**Quality pass (Phase 7):**
+
+| Check | How | Result |
+|---|---|---|
+| Colour contrast | Script computing WCAG contrast for every text/background token pair (39 pairs) | All text ≥ 4.5:1 (lowest 4.97); control borders and bars ≥ 3:1 |
+| Screen sizes | Every route at 360 / 768 / 1024 / 1440 px: horizontal overflow, duplicate ids, controls without a name, targets under 24 px, one `<h1>` | 0 issues after fixes (24 combinations) |
+| Keyboard only | Scripted Tab through every page reading each focused element's computed outline; skip link; dialog focus trap; Esc; delete → focus on next row; ⌘Z | Every control shows the ring (after the date-input fix) |
+| Lighthouse (mobile, through the gzip dev server) | 5 pages | Performance 99, Accessibility 100, Best practices 100, SEO 100; CLS 0; LCP 1.8 s |
+| Reduced motion | `prefers-reduced-motion: reduce` emulated | Toasts fully visible (opacity 1), no animation |
+| Failure paths | Corrupt localStorage, blocked API (offline + error states), invalid imports | Banner + backup key; correct states; nothing imported |
+| Code rules | `grep` for `=>`, `innerHTML`, `console.`, TODO | None |
+| Manual checklist | `TESTING.md`: 13 sections, ~80 steps | For the owner's final review |
+
 **Browser checks during development:** a small script drives headless Chrome through the DevTools Protocol (Node's built-in `WebSocket`, no packages): it loads each route, clicks through flows, reads `localStorage`, checks for console errors and horizontal overflow at 360px, and takes screenshots. `Emulation.setDeviceMetricsOverride` gives a true 360px viewport (Project 1 lesson: headless windows can't be narrower than ~500px).
 
 **Deployment:** *(Phase 8)*
@@ -359,6 +374,13 @@ Each request times out after **8 seconds** (`Promise.race` with a `setTimeout`).
 | 11 | On a 360px phone, the category table's bars were cut off and the 6-month table hid two columns | Tables can't shrink below their content | Below 30rem the decorative bar column is hidden (the % column says the same); the 6-month table scrolls inside a focusable region with a visible "Scroll sideways" hint (Project 1 lesson) |
 | 12 | Undo had to be added late without breaking anything | The original brief put undo in Phase 6, after every feature that changes data | Planned for in Phase 1: all edits already went through `apply(change)` with self-describing change objects. Phase 6 added one field (`#history`), `undo()`/`redo()`, and `history.record()` inside `apply`. No view changed |
 | 13 | A date filter that ran on every keystroke would flash "0 results" | A date input fires `input` while the date is still incomplete | The date fields listen to `change` instead, and an incomplete date reads as "" (no limit). A From date after the To date shows a clear message instead of an unexplained empty list |
+| 14 | Date fields showed no focus ring when tabbed to | Chrome moves focus *inside* a date input's shadow DOM (the day, month and year parts), so the `<input>` itself matches neither `:focus-visible` nor `:focus` | `.input:focus-within` draws the ring (it matches when anything inside has focus). Found by the scripted Tab walk reading computed outlines |
+| 15 | Converted totals took 8+ seconds to appear | During the quality pass, v2 started **hanging** (no answer in 10 s, 5 of 5 tries) instead of failing fast, so the full 8 s timeout ran before the v1 fallback even started | The primary gets 3 s (`PRIMARY_TIMEOUT_MS`), the reliable fallback keeps 8 s. Rates now appear in about 0.3 s. A test checks a hanging primary only costs the short timeout |
+| 16 | Lighthouse: Cumulative Layout Shift 0.12 on Reports and Settings | The view is rendered by JavaScript after load. Until then `<main>` was empty, so the footer sat near the top and then jumped down | `.main { min-height: 100vh }` keeps the footer below the fold from the first paint. CLS is now 0 on every page |
+| 17 | Lighthouse: "page can't enter the back/forward cache" | The dev server sent `Cache-Control: no-store` | Changed to `no-cache` (still always revalidates). Render's own headers don't use `no-store` |
+| 18 | "See all" / "Full report" links were 21 px tall | Plain inline links in a section header | `min-height: 1.5rem` makes them 24 px (WCAG 2.5.8 target size). Found by the size check script |
+| 19 | The transactions page rendered every entry (100+ rows; 1,000+ after a year) | No limit on the list | Shows the newest 50 with "Show 50 more (N older not shown)"; counts and totals still cover every match |
+| 20 | The shortcuts table was cut off on a 360px phone | Three columns of key names can't fit | Replaced with a two-item list ("Undo: Ctrl + Z (Mac: ⌘ + Z)") |
 
 ---
 
@@ -366,7 +388,7 @@ Each request times out after **8 seconds** (`Promise.race` with a `setTimeout`).
 
 *(Grows every phase. No fixed number: any question that is genuinely relevant to this project gets added.)*
 
-**Question count by complexity:** 1/5: 1 · 2/5: 16 · 3/5: 37 · 4/5: 12 · 5/5: 0 · **Total: 66**
+**Question count by complexity:** 1/5: 1 · 2/5: 17 · 3/5: 41 · 4/5: 14 · 5/5: 1 · **Total: 74**
 
 **Complexity rating** (how hard the question is to answer well in an interview):
 
@@ -575,3 +597,27 @@ Transactions are always sorted by date. "From" uses a lower bound (first index w
 
 **Q66. What's the difference between the `input` and `change` events, and where did it matter?** · *Complexity: 2/5*
 `input` fires on every edit; `change` fires when the value is committed (on blur, or on picking a date). For the text search I use `input` (live results). For the date fields I use `change`, because while someone is still typing a date it's incomplete, and filtering on every keystroke would flash empty results.
+
+**Q67. How did you test accessibility beyond Lighthouse?** · *Complexity: 3/5*
+Lighthouse catches maybe a third of issues. I also scripted headless Chrome to Tab through every page and read each focused element's *computed* outline, which found date inputs with no ring. A size check found 21 px links (WCAG asks for 24 px), and other checks looked for buttons without an accessible name, duplicate ids and one `<h1>` per page. Then: a contrast calculation for every token pair, reduced-motion emulation, and keyboard flows (skip link, dialog focus trap, Esc, focus after delete).
+
+**Q68. Why didn't the date input show your focus ring?** · *Complexity: 4/5*
+A date input is built from a shadow DOM with separate day, month and year fields. Tabbing focuses those inner parts, so the `<input>` host matches neither `:focus-visible` nor `:focus` in Chrome. `:focus-within` matches an element when it *or anything inside it* has focus, including shadow descendants, so `.input:focus-within` fixed it. I only found it by reading computed styles during a scripted Tab walk; it looked fine with a mouse.
+
+**Q69. What is CLS, and how did you get it to 0?** · *Complexity: 4/5*
+Cumulative Layout Shift measures how much visible content moves unexpectedly while a page loads. Mine was 0.12 (above the 0.1 "good" limit) on two pages. The culprit, per Lighthouse, was the footer: the HTML loads with an empty `<main>`, so the footer is near the top until JavaScript renders the view and pushes it down. Reserving `min-height: 100vh` on `<main>` keeps the footer below the fold from the first paint. CLS is now 0 everywhere.
+
+**Q70. How fast is the app, and why?** · *Complexity: 3/5*
+Lighthouse mobile performance is 99 with LCP 1.8 s on a simulated slow phone. There's no framework or bundle: about 20 small ES modules (gzip-compressed), one CSS file, a system font (no download) and an inline SVG logo. Exchange rates are fetched only when a non-INR currency is chosen, and are cached for 6 hours.
+
+**Q71. A third-party API you depend on starts hanging. How do you limit the damage?** · *Complexity: 5/5*
+Layers. (1) Timeouts on every request, because a hang is worse than an error. (2) A shorter timeout for the less reliable primary, so the fallback starts after 3 s, not 8. (3) A fallback provider normalised to the same shape. (4) A cache of the last good answer, with its date shown, so users see an "Offline" state instead of nothing. (5) The core feature (rupee totals) never depends on the API at all. (6) Automatic retry when the browser comes back online, plus a manual Retry. With a backend, I'd add a server-side cache shared by all users, a circuit breaker that stops calling a failing provider for a while, and monitoring.
+
+**Q72. Why show only 50 transactions at a time?** · *Complexity: 3/5*
+After a year there are over 1,000 entries. Rendering them all slows every re-render (the view rebuilds on each change) and makes a very long page. Showing the newest 50 with "Show 50 more" keeps it fast, and the counts and totals still cover every match. Virtual scrolling (rendering only visible rows) is the next step at much larger sizes, but it's complex and overkill here.
+
+**Q73. How do you check colour contrast systematically?** · *Complexity: 3/5*
+A small script computes the WCAG contrast ratio, (L1 + 0.05) / (L2 + 0.05) from relative luminance, for every text token on every background it sits on: 39 pairs, including text on tinted banners, links in the dark toast and disabled buttons. Text needs 4.5:1; control borders and meaningful graphics like the bars need 3:1. Project 1 taught me to check every *background*, not just white.
+
+**Q74. What's in your manual test checklist, and why have one when you have automated tests?** · *Complexity: 2/5*
+`TESTING.md` has 13 sections and about 80 steps, each with an expected result, covering every feature, the offline and error states, keyboard-only use, four screen widths and reduced motion. Automated tests prove the logic; the checklist covers what only a person judges well (does it look right, is the message clear) and lets anyone reproduce my checks.

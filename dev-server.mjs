@@ -29,7 +29,9 @@ const CONTENT_TYPES = {
 const COMPRESSIBLE = new Set(['.html', '.css', '.js', '.json', '.svg', '.txt']);
 
 function send(res, status, body, headers) {
-  res.writeHead(status, Object.assign({ 'Cache-Control': 'no-store' }, headers));
+  // no-cache = "always check for a newer version", so edits show up on refresh.
+  // (no-store would also block the back/forward cache, which Lighthouse flags.)
+  res.writeHead(status, Object.assign({ 'Cache-Control': 'no-cache' }, headers));
   res.end(body);
 }
 

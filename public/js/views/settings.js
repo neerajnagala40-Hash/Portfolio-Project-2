@@ -100,15 +100,11 @@ export function render(main, ctx) {
       el('h2', { id: 'about-title', class: 'section__header' }, 'Storage and shortcuts'),
       el('div', { class: 'card stack' },
         el('p', null, `Stored in this browser: ${counts}, about ${Math.max(1, Math.round(used / 1024))} KB of the roughly 5 MB browsers allow.`),
-        el('div', { class: 'table-wrap' },
-          el('table', { class: 'data-table' },
-            el('caption', { class: 'visually-hidden' }, 'Keyboard shortcuts'),
-            el('thead', null, el('tr', null, el('th', { scope: 'col' }, 'Action'), el('th', { scope: 'col' }, 'Windows / Linux'), el('th', { scope: 'col' }, 'Mac'))),
-            el('tbody', null,
-              el('tr', null, el('th', { scope: 'row' }, 'Undo'), el('td', null, el('kbd', null, 'Ctrl + Z')), el('td', null, el('kbd', null, '\u2318 + Z'))),
-              el('tr', null, el('th', { scope: 'row' }, 'Redo'), el('td', null, el('kbd', null, 'Ctrl + Shift + Z'), ' or ', el('kbd', null, 'Ctrl + Y')), el('td', null, el('kbd', null, '\u2318 + Shift + Z')))
-            )
-          )
+        // A list, not a table: three columns of key names didn't fit a 360px phone.
+        el('h3', null, 'Keyboard shortcuts'),
+        el('ul', { class: 'shortcut-list' },
+          el('li', null, el('strong', null, 'Undo: '), el('kbd', null, 'Ctrl + Z'), ' (Mac: ', el('kbd', null, '\u2318 + Z'), ')'),
+          el('li', null, el('strong', null, 'Redo: '), el('kbd', null, 'Ctrl + Shift + Z'), ' or ', el('kbd', null, 'Ctrl + Y'), ' (Mac: ', el('kbd', null, '\u2318 + Shift + Z'), ')')
         ),
         el('p', { class: 'muted text-sm' }, 'Shortcuts are ignored while you type in a field, so they never interfere with text editing.')
       )
