@@ -3,7 +3,7 @@
 > The code shows **what** exists. This guide records **why**, what was left out, and the trade-offs, so every decision can be explained in an interview.
 > Written **alongside** the code. Each section grows phase by phase.
 
-**Progress:** Phase 1 ✅ · Phase 2 ✅ · Phase 3 ✅ · Phase 4 ✅ · Phase 5 ✅ · Phase 6 ✅ · Phase 7 ✅
+**Progress:** Phase 1 ✅ · Phase 2 ✅ · Phase 3 ✅ · Phase 4 ✅ · Phase 5 ✅ · Phase 6 ✅ · Phase 7 ✅ · Phase 8 ✅ (deploy after the owner's review)
 
 > **Adapted for a front-end project with no backend.** Ledgerly has no server database or REST API, so §3 covers the *data design* (record shapes, the saved JSON, schema versions) and §4 covers the *external currency API and the app's own module API* (the public methods of `AppState` and the services).
 
@@ -302,6 +302,7 @@ Each request times out after **8 seconds** (`Promise.race` with a `setTimeout`).
 - **Imported files are untrusted:** size-capped (5 MB), parsed in a `try/catch`, every record validated, unknown fields dropped, the whole file rejected on any error, and a confirmation before anything is replaced. A test imports a note containing `<img src=x onerror=alert(1)>` and checks it's rejected.
 - Data loaded from localStorage is treated as untrusted and fully validated: it could have been edited in DevTools or corrupted.
 - The dev server refuses paths that escape `public/` (`/../package.json`).
+- **Content Security Policy** (in `render.yaml` for production, mirrored by the dev server so violations show up locally): scripts, styles, images and fonts only from the site itself; network requests only to the site and `api.frankfurter.dev`; no plugins, no framing (`frame-ancestors 'none'`, plus `X-Frame-Options: DENY` against clickjacking); `nosniff`; a strict referrer policy. Even if a script were somehow injected, it couldn't load code from elsewhere or send data anywhere but the rates API. The app needed no changes to pass it: no inline scripts or styles in the HTML, and bar widths are set through the DOM (`element.style.width`), which CSP allows.
 - **No secrets in the browser:** the currency API needs no key. Responses are validated (`base === 'INR'`, every rate a positive finite number) before use, and cached rates are validated again when read.
 
 **Testing:** `npm test` runs `node --test`, which finds every `tests/*.test.js`.
@@ -339,7 +340,19 @@ Each request times out after **8 seconds** (`Promise.race` with a `setTimeout`).
 
 **Browser checks during development:** a small script drives headless Chrome through the DevTools Protocol (Node's built-in `WebSocket`, no packages): it loads each route, clicks through flows, reads `localStorage`, checks for console errors and horizontal overflow at 360px, and takes screenshots. `Emulation.setDeviceMetricsOverride` gives a true 360px viewport (Project 1 lesson: headless windows can't be narrower than ~500px).
 
-**Deployment:** *(Phase 8)*
+**Deployment (Render static site):**
+
+| Setting | Value | Why |
+|---|---|---|
+| Service type | Static Site | No server code runs in production: just files |
+| Build command | `npm test` | There's nothing to build, but a failing test stops the deploy |
+| Publish directory | `public` | Only the app is served: tests, docs and `package.json` are not public |
+| Headers | CSP + `nosniff` + referrer policy + `X-Frame-Options` (in `render.yaml`) | Security, see above |
+| Config file | `render.yaml` (Blueprint) | The deploy settings are in the repo, reviewable and reproducible |
+
+Every push to `main` redeploys. Render serves files over HTTPS with compression and a CDN. Because routing uses the hash (`#/reports`), the server only ever receives `/`, so no rewrite rules are needed for deep links or refreshes.
+
+**Fresh-clone rehearsal** (Project 1 lesson: only committed files exist on Render): `git clone` into an empty folder, `npm test` (passes with no `npm install`, because there are no dependencies), then serve `public/` from the clone and load every route. This caught stray test screenshots that had been committed by mistake; they were removed and `/*.png` added to `.gitignore`.
 
 ---
 
@@ -388,7 +401,7 @@ Each request times out after **8 seconds** (`Promise.race` with a `setTimeout`).
 
 *(Grows every phase. No fixed number: any question that is genuinely relevant to this project gets added.)*
 
-**Question count by complexity:** 1/5: 1 · 2/5: 17 · 3/5: 41 · 4/5: 14 · 5/5: 1 · **Total: 74**
+**Question count by complexity:** 1/5: 1 · 2/5: 19 · 3/5: 43 · 4/5: 15 · 5/5: 1 · **Total: 79**
 
 **Complexity rating** (how hard the question is to answer well in an interview):
 
@@ -621,3 +634,18 @@ A small script computes the WCAG contrast ratio, (L1 + 0.05) / (L2 + 0.05) from 
 
 **Q74. What's in your manual test checklist, and why have one when you have automated tests?** · *Complexity: 2/5*
 `TESTING.md` has 13 sections and about 80 steps, each with an expected result, covering every feature, the offline and error states, keyboard-only use, four screen widths and reduced motion. Automated tests prove the logic; the checklist covers what only a person judges well (does it look right, is the message clear) and lets anyone reproduce my checks.
+
+**Q75. How is Ledgerly deployed, and why is `npm test` the build command?** · *Complexity: 2/5*
+As a Render static site that publishes the `public/` folder. There is no build step, because browsers load the ES modules directly. Making the build command `npm test` turns Render into a basic CI: if any test fails, the deploy fails and the previous version stays live. The settings live in `render.yaml` so they're versioned with the code.
+
+**Q76. Why don't you need server rewrite rules for routes like `/reports`?** · *Complexity: 3/5*
+The router uses the hash: `/#/reports`. The part after `#` is never sent to the server, so every request is for `/`, and `index.html` is always served. With History API routing (`/reports`), a refresh would ask the server for `/reports`, and a static host would return 404 unless it was configured to rewrite every path to `index.html`.
+
+**Q77. What is a Content Security Policy, and what does yours allow?** · *Complexity: 4/5*
+A response header that tells the browser which sources a page may load from or connect to. Mine allows only the site itself for scripts, styles, images and fonts; adds `api.frankfurter.dev` for `fetch`; and blocks plugins, `<base>` tricks and being framed. It's defence in depth against XSS: even if an attacker injected markup, an inline `<script>` wouldn't run and couldn't send data elsewhere. It worked without changes because the app has no inline scripts or `style=""` attributes in its HTML. The dev server sends the same header, so a violation shows up during development instead of after deploy.
+
+**Q78. Why rehearse the deploy from a fresh clone?** · *Complexity: 2/5*
+Your working folder has files Git doesn't track (ignored, uncommitted or generated), so "works on my machine" can hide a missing file. A fresh clone has exactly what Render will get. The rehearsal here passed the tests with no install step, and it also showed that stray test screenshots had been committed, which I then removed.
+
+**Q79. If you had another month, what would you build next?** · *Complexity: 3/5*
+In order of value: (1) accounts (cash, bank, card) with transfers, which the data model already leaves room for; (2) CSV import from bank statements, reusing the same validate-everything pipeline as JSON import; (3) a PWA service worker, so it installs and works fully offline; (4) optional sync: a small Node backend storing the same change objects, giving multi-device use and persistent undo history; (5) charts drawn with `<canvas>` or SVG by hand (no library) for trends.

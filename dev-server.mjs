@@ -28,10 +28,21 @@ const CONTENT_TYPES = {
 // Lighthouse scores match production (a lesson from Project 1).
 const COMPRESSIBLE = new Set(['.html', '.css', '.js', '.json', '.svg', '.txt']);
 
+// The same security headers Render sends (render.yaml), so any Content
+// Security Policy violation shows up during development, not in production.
+// CSP: scripts, styles, images and fonts only from this site; network requests
+// only to this site and the exchange-rate API; no framing; no plugins.
+export const SECURITY_HEADERS = {
+  'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.frankfurter.dev; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'X-Frame-Options': 'DENY'
+};
+
 function send(res, status, body, headers) {
   // no-cache = "always check for a newer version", so edits show up on refresh.
   // (no-store would also block the back/forward cache, which Lighthouse flags.)
-  res.writeHead(status, Object.assign({ 'Cache-Control': 'no-cache' }, headers));
+  res.writeHead(status, Object.assign({ 'Cache-Control': 'no-cache' }, SECURITY_HEADERS, headers));
   res.end(body);
 }
 

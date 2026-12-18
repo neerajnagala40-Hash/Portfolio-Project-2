@@ -1,0 +1,24 @@
+# Render Blueprint: the same settings can be entered by hand in the Render
+# dashboard (New → Static Site). Kept in the repo so the deploy is documented
+# and reproducible.
+services:
+  - type: web
+    runtime: static
+    name: ledgerly
+    # Why `npm test` as the build: there is nothing to build (no build step),
+    # but running the tests here means a failing test stops the deploy.
+    buildCommand: npm test
+    staticPublishPath: ./public
+    headers:
+      - path: /*
+        name: Content-Security-Policy
+        value: "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.frankfurter.dev; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
