@@ -1,8 +1,9 @@
 // Small building blocks shared by several views.
 
 import { el, icon } from './dom.js';
+import { announce } from './ui.js';
 import { formatINR, formatSignedINR } from '../utils/money.js';
-import { formatDisplayDate } from '../utils/dates.js';
+import { formatDisplayDate, formatMonthLabel, addMonths } from '../utils/dates.js';
 
 // Every view starts with this. The <h1> gets tabindex="-1" so the router can
 // move focus to it after a route change (screen-reader users then hear the
@@ -88,5 +89,28 @@ export function transactionRow(t, ctx, options = {}) {
         onClick: function remove() { ctx.deleteTransaction(t); }
       }, icon('trash'), el('span', { 'aria-hidden': 'true' }, 'Delete'))
     )
+  );
+}
+
+// Previous / next month buttons with the month name between them.
+// Why announce(): the view is rebuilt for the new month, and a live region
+// that is itself brand new isn't read out. The shared announcer always is.
+export function monthSwitcher(month, onChange, idPrefix) {
+  function go(target) {
+    onChange(target);
+    announce(`Showing ${formatMonthLabel(target)}`);
+  }
+  return el('div', { class: 'month-switcher', role: 'group', 'aria-label': 'Choose month' },
+    el('button', {
+      type: 'button', class: 'btn btn--ghost btn--small', id: `${idPrefix}-prev`,
+      'aria-label': `Previous month, ${formatMonthLabel(addMonths(month, -1))}`,
+      onClick: function previous() { go(addMonths(month, -1)); }
+    }, icon('chevronLeft')),
+    el('p', { class: 'month-switcher__label' }, formatMonthLabel(month)),
+    el('button', {
+      type: 'button', class: 'btn btn--ghost btn--small', id: `${idPrefix}-next`,
+      'aria-label': `Next month, ${formatMonthLabel(addMonths(month, 1))}`,
+      onClick: function next() { go(addMonths(month, 1)); }
+    }, icon('chevronRight'))
   );
 }

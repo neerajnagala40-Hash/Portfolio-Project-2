@@ -11,6 +11,8 @@ import { AppState } from './state/AppState.js';
 import { createStorage, StorageFullError } from './services/storage.js';
 import { buildSampleData } from './services/sampleData.js';
 import { generateRecurring } from './services/recurring.js';
+import { createRatesService } from './services/currency.js';
+import { convertPaise, formatCurrency } from './utils/money.js';
 import { startRouter } from './router.js';
 import { todayISO, formatMonthLabel } from './utils/dates.js';
 import {
@@ -22,6 +24,7 @@ import { openBudgetForm } from './views/budgetForm.js';
 import * as dashboard from './views/dashboard.js';
 import * as transactions from './views/transactions.js';
 import * as budgets from './views/budgets.js';
+import * as reports from './views/reports.js';
 import * as notFound from './views/notFound.js';
 import { makePlaceholder } from './views/placeholder.js';
 
@@ -29,7 +32,7 @@ const VIEWS = {
   dashboard,
   transactions,
   budgets,
-  reports: makePlaceholder('Reports', 5),
+  reports,
   settings: makePlaceholder('Settings', 6)
 };
 
@@ -45,7 +48,8 @@ function getLocalStorage() {
   }
 }
 
-const storage = createStorage(getLocalStorage());
+const localStore = getLocalStorage();
+const storage = createStorage(localStore);
 const loaded = storage.load();
 const state = new AppState(loaded.data || {});
 
@@ -71,6 +75,20 @@ function save() {
 }
 
 let currentRoute = null;
+
+// Exchange rates (display only). Re-render the screens that show converted
+// totals whenever the rates' state changes (loading → ready, offline…).
+const RATE_ROUTES = new Set(['dashboard', 'reports', 'settings']);
+const rates = createRatesService({
+  // Wrapped so fetch is always called on window (calling a detached
+  // window.fetch on another object throws "Illegal invocation").
+  fetchFn: function fetchFromWindow(url) { return window.fetch(url); },
+  backend: localStore,
+  isOnline: function isOnline() { return navigator.onLine !== false; }
+});
+rates.subscribe(function onRatesChange() {
+  if (RATE_ROUTES.has(currentRoute)) renderRoute(currentRoute, false);
+});
 
 // Adds any monthly entries that are due (see services/recurring.js).
 // Safe to run any number of times: it never adds the same month twice.
@@ -187,9 +205,25 @@ const ctx = {
     return todayISO();
   },
 
-  // Converted amount for display, e.g. "≈ $1,234.56" (Phase 5).
-  convert: function convert() {
-    return null;
+  rates,
+
+  // Converted amount for display, e.g. "≈ $1,234.56", or null when the
+  // display currency is INR or no rate is available.
+  convert: function convert(paise) {
+    const currency = state.settings.currency;
+    const rate = rates.rateFor(currency);
+    return rate ? `≈ ${formatCurrency(convertPaise(paise, rate), currency)}` : null;
+  },
+
+  setCurrency: function setCurrency(code) {
+    state.updateSettings({ currency: code });
+    if (code !== 'INR') rates.load();
+  },
+
+  retryRates: function retryRates() {
+    // The Retry button disappears once rates load; keep focus nearby.
+    pendingFocus = '#currency-select';
+    rates.load(true);
   },
 
   // Opens the add form (no argument) or the edit form (a transaction).
@@ -259,6 +293,13 @@ const ctx = {
 document.getElementById('skip-link').addEventListener('click', function skipToMain(event) {
   event.preventDefault();
   main.focus();
+});
+
+// Only fetch rates when they're needed (a non-INR display currency).
+if (state.settings.currency !== 'INR') rates.load();
+// Coming back online: try again automatically.
+window.addEventListener('online', function onOnline() {
+  if (state.settings.currency !== 'INR') rates.load(true);
 });
 
 // Catch up recurring entries before the first render, so the first screen

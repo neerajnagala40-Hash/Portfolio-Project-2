@@ -3,7 +3,7 @@
 > The code shows **what** exists. This guide records **why**, what was left out, and the trade-offs, so every decision can be explained in an interview.
 > Written **alongside** the code. Each section grows phase by phase.
 
-**Progress:** Phase 1 ✅ · Phase 2 ✅ · Phase 3 ✅ · Phase 4 ✅
+**Progress:** Phase 1 ✅ · Phase 2 ✅ · Phase 3 ✅ · Phase 4 ✅ · Phase 5 ✅
 
 > **Adapted for a front-end project with no backend.** Ledgerly has no server database or REST API, so §3 covers the *data design* (record shapes, the saved JSON, schema versions) and §4 covers the *external currency API and the app's own module API* (the public methods of `AppState` and the services).
 
@@ -24,7 +24,8 @@
 4. Transactions → search "swiggy", filter by type and category → matching count and totals → Edit or Delete a row (focus moves to the next row's button).
 5. Budgets → pick a month (◀ ▶) → see each category's limit, spending, a green/amber/red bar and "Over by ₹X" → Set / Edit / Remove a budget → **Copy from last month** in one step.
 6. Add a transaction with **Repeat every month** → each time the app opens, missed months are added automatically ("Added 3 monthly entries: Rent").
-7. Any page → nav (Dashboard · Transactions · Budgets · Reports · Settings) without a page reload; Back/Forward work; unknown addresses show "Page not found".
+7. Reports → choose a month → income, expenses, net, savings rate → spending and income by category (tables with CSS bars) → last 6 months → **Show totals in USD** → converted totals appear ("≈ $921.91"), with Live / Offline / error + Retry states.
+8. Any page → nav (Dashboard · Transactions · Budgets · Reports · Settings) without a page reload; Back/Forward work; unknown addresses show "Page not found".
 
 ---
 
@@ -82,6 +83,8 @@
 | `public/js/dsa/` | Data-structure code: binary search over sorted dates |
 | `public/js/state/` | `AppState` (single source of truth), change objects, the saved-data schema |
 | `public/js/services/` | Storage (localStorage), sample data, recurring entries (`recurring.js`, pure) |
+| `public/js/services/currency.js` | Exchange rates: fetch with timeout, v2 → v1 fallback, cache, four states (pure, injected `fetch`) |
+| `public/js/views/reports.js`, `currencyControl.js` | Reports screen; the "Show totals in" picker and rate status (shared with Settings) |
 | `public/js/views/budgets.js`, `budgetForm.js` | Budgets screen (month switcher, progress bars, copy from last month) and its dialog |
 | `public/js/state/selectors.js` | Read-only calculations: month totals, category totals, budget progress, 6-month series |
 | `public/js/router.js` | Hash router: `parseRoute()` (pure, tested) and `startRouter()` |
@@ -145,6 +148,32 @@
 
 ## 4. External API and module reference
 
+### External API: Frankfurter exchange rates
+
+Free, no API key, CORS-enabled (`access-control-allow-origin: *`), European Central Bank reference rates, updated once per working day. **Verified 2026-12-18** before use:
+
+| | Request | Response (trimmed) | Notes |
+|---|---|---|---|
+| **Primary: v2** | `GET https://api.frankfurter.dev/v2/rates?base=INR&quotes=USD,EUR,GBP,AED,SGD,AUD,CAD,JPY` | `[{"date":"2026-12-19","base":"INR","quote":"USD","rate":0.010846}, …]` | Current version; includes AED. Answered **521** (origin down) 2 times out of 3 during testing |
+| **Fallback: v1** | `GET https://api.frankfurter.dev/v1/latest?base=INR&symbols=USD,EUR,GBP,SGD,AUD,CAD,JPY` | `{"amount":1,"base":"INR","date":"2026-12-17","rates":{"USD":0.010835,…}}` | Stable; sends a `deprecation` header; **no AED** |
+| Old domain | `api.frankfurter.app/latest` | `301` → `api.frankfurter.dev/v1` | Not used |
+
+**Auth:** none, and none is possible: a static site can't hide a secret, so a keyed API would leak its key.
+
+**Error handling:**
+
+| Situation | What the user sees |
+|---|---|
+| Request in progress | Spinner + "Loading exchange rates…" (`role="status"`) |
+| Success | "Live · 1 INR = 0.01085 USD · ECB rate from …" and "≈ $…" under each total |
+| v2 fails (network, 5xx, timeout, bad JSON) | Nothing: v1 is tried automatically |
+| Both fail, rates saved earlier | "Offline · Using saved rates … · Retry" (converted totals still shown) |
+| Both fail, nothing saved | "Couldn't load exchange rates. The exchange-rate service couldn't be reached. Totals are shown in rupees only. · Retry" |
+| Browser reports offline | No request; offline/error state straight away; retried automatically on the `online` event |
+| Currency not in the answer (AED from v1) | "A AED rate isn't available right now" + Retry |
+
+Each request times out after **8 seconds** (`Promise.race` with a `setTimeout`). Saved rates younger than **6 hours** are used without a request.
+
 ### AppState (`state/AppState.js`)
 
 | Member | What it does |
@@ -164,6 +193,10 @@
 ### Change objects (`state/changes.js`)
 
 `addTransaction(item)`, `updateTransaction(before, after)`, `removeTransaction(item)`, the same three for budgets, `batch(changes, label)`, plus `invert(change)` and `describeChange(change)` ("Deleted: Rent, ₹15,000").
+
+### Rates service (`services/currency.js`)
+
+`createRatesService({ fetchFn, backend, now, isOnline, timeoutMs })` returns `{ load(force), rateFor(code), subscribe(listener), state }`. `state.status` is `idle`, `loading`, `ready`, `offline` or `error`. Concurrent `load()` calls share one request.
 
 ### Storage (`services/storage.js`)
 
@@ -200,6 +233,10 @@
 | Budget id = month + category | A random id plus a uniqueness check | The rule "one per category per month" is enforced by the key itself; setting it again can only replace |
 | Copy last month's budgets as one batch change | One change per budget | One Undo removes all copied budgets, which matches what the user did (one click) |
 | Budget thresholds 80% / 100% | Only "over" | Amber at 80% warns before it's too late; red only when actually over. Each state also has a text badge, so colour isn't the only signal (WCAG 1.4.1) |
+| Frankfurter v2 with automatic v1 fallback | v1 only; v2 only; a keyed API (Open Exchange Rates, etc.) | v2 is current and has AED but was unreliable when tested; v1 is reliable but deprecated. Trying both keeps a public demo working when one is down or retired. A keyed API is impossible on a static site |
+| Cache rates for 6 hours, keep the last good rates for offline | Fetch on every visit; no cache | ECB rates change once a day; fewer requests, instant reports, and a useful offline state |
+| Rates fetched only when a non-INR currency is chosen | Fetch on every load | Most visits never need them; no network traffic until the user asks |
+| Tables *are* the charts (a bar inside each row) | A chart plus a hidden table with the same numbers | One element serves sighted and screen-reader users, so the two can never disagree |
 | CSS bars (width = percentage) | A chart library; canvas | No library (course rule); each bar sits beside text or in a table with the same numbers, so it's accessible |
 
 ---
@@ -226,6 +263,8 @@
 | Find where a new transaction goes | `dsa/sortedByDate.js` → `insertSorted` | Binary search (upper bound) | O(log n) to find, O(n) to shift on insert | O(1) extra | Keeps the list sorted so range queries are fast |
 | Find a record to edit/delete | `dsa/sortedByDate.js` → `indexOfRecord` | Binary search to the date, then scan that day | O(log n + k) | O(1) | k = records on that day, usually 1–3 |
 | Date range | `dsa/sortedByDate.js` → `rangeByDate` | Two binary searches (lower and upper bound) + slice | O(log n + m) | O(m) | m = results; no full scan |
+| Category breakdown for reports | `state/selectors.js` → `categoryTotals` | Hash map: one pass, `Map.get/set` per transaction, then sort the categories | O(n + c log c) | O(c) | c ≤ 13 categories, so the sort is trivial; avoids one filter per category (O(n × c)) |
+| Month totals for 6 months | `state/selectors.js` → `monthlySeries` | 6 × (two binary searches + reduce) | O(6 log n + m) | O(m) | m = transactions in those months; never scans the whole history |
 | Lookup by id | `state/AppState.js` → `#transactionsById` | Hash map (`Map`) | O(1) average | O(n) | Edits and deletes come with an id |
 | Category check | `models/categories.js` | Hash set (`Set`) | O(1) | O(categories) | Runs for every record on load and import |
 | No duplicate recurring copies | `services/recurring.js` | `Set` of existing ids + predictable ids | O(n) to build, O(1) per check | O(n) | Idempotent: safe to run on every open |
@@ -242,6 +281,7 @@
 - User text is validated (`< >` refused in notes) and always shown through `el()` (`views/dom.js`), which only ever creates text nodes for strings. `innerHTML` is not used anywhere in the app.
 - Data loaded from localStorage is treated as untrusted and fully validated: it could have been edited in DevTools or corrupted.
 - The dev server refuses paths that escape `public/` (`/../package.json`).
+- **No secrets in the browser:** the currency API needs no key. Responses are validated (`base === 'INR'`, every rate a positive finite number) before use, and cached rates are validated again when read.
 
 **Testing:** `npm test` runs `node --test`, which finds every `tests/*.test.js`.
 
@@ -258,6 +298,7 @@
 | `selectors.test.js` | Month boundaries (1st and 31st), totals, savings rate with no income, category totals, budget levels at 79/80/100/101% |
 | `sampleData.test.js` | Sample data passes import validation, is deterministic, never in the future |
 | `recurring.test.js` | Catch-up across months, 31st → 30/28, not before the day arrives, idempotent, deleted copy stays deleted, template edits affect future months only |
+| `currency.test.js` | `withTimeout`, both response formats, v2 → v1 fallback on 5xx and timeout, loading → ready, fresh cache skips the request, Retry forces one, offline with saved rates, error with none, offline browser sends nothing, one request for two loads, corrupt cache, friendly error text |
 | `selectors.test.js` (filters) | Type + category + text (note or category, any case, trimmed) + date range combine correctly; grouping by day |
 
 **Browser checks during development:** a small script drives headless Chrome through the DevTools Protocol (Node's built-in `WebSocket`, no packages): it loads each route, clicks through flows, reads `localStorage`, checks for console errors and horizontal overflow at 360px, and takes screenshots. `Emulation.setDeviceMetricsOverride` gives a true 360px viewport (Project 1 lesson: headless windows can't be narrower than ~500px).
@@ -274,6 +315,7 @@
 | localStorage holds ~5 MB and is synchronous | Roughly 25,000+ transactions before it's full; a large save blocks the page briefly | IndexedDB (asynchronous, much larger) or a server |
 | Inserting into a sorted array shifts items, O(n) | Unnoticeable at personal scale | A balanced tree or a B-tree index (what databases use) |
 | Recurring entries are only generated when the app is opened | A month with the app never opened is caught up later, not on the day | With a backend, a scheduled job would generate them on time and could send reminders |
+| Exchange rates depend on a free third-party service | If both versions are down and nothing is cached, conversion is unavailable (rupee totals still work) | A small backend proxy that caches rates and can switch providers, and could use a keyed API safely |
 | Saves rewrite all data each time | Fine for thousands of records | Save only what changed (per-record keys or IndexedDB) |
 
 ---
@@ -289,6 +331,10 @@
 | 5 | After deleting a row, keyboard focus fell to the top of the page | The deleted row's Delete button no longer exists, so "restore focus by key" found nothing | Focus moves to the same kind of button on the next row (then the previous row, then the heading). Verified by the flow test: delete → focus is on the next row's Delete |
 | 6 | A deleted recurring copy would have come back on the next visit | The plan was "predictable ids prevent duplicates", but after a delete the id no longer exists, so the generator would happily add it again | A separate `recurringLog` (template → last month generated); generation starts after it. A test deletes a copy and checks it stays deleted. Found while writing the recurring tests, before any UI used it |
 | 7 | After setting a budget, focus jumped to a different category's "Set budget" button | The category moves from "No budget set" to the budgeted list, so its button key changes (`setbudget-Food` → `editbudget-Food`) and the "next row" fallback picked a neighbour | A one-time `pendingFocus` hint: the save action names the element to focus after the re-render (the new Edit button). Verified in the browser flow test |
+| 8 | Exchange-rate errors said "Failed to fetch" | `fetch` rejects with a browser `TypeError` whose message is meant for developers | Network failures are re-thrown as `RatesError("The exchange-rate service couldn't be reached.")`; timeouts keep their own message. Found by blocking the API in the headless-Chrome test |
+| 9 | The planned currency API had changed since planning | `api.frankfurter.app` now redirects to `.dev/v1`, which is deprecated and has no AED; the new v2 has AED but returned 521 errors 2 times out of 3 | Verified both before writing code, then used v2 with automatic v1 fallback, each with an 8 s timeout, plus a cache for offline. Also noticed v2 labels today's rates with tomorrow's date; the app shows the date as given rather than altering data |
+| 10 | After a successful Retry, focus jumped to the page heading | The Retry button only exists in the offline/error states, so it vanished on success | `retryRates` sets the one-time `pendingFocus` to the currency picker |
+| 11 | On a 360px phone, the category table's bars were cut off and the 6-month table hid two columns | Tables can't shrink below their content | Below 30rem the decorative bar column is hidden (the % column says the same); the 6-month table scrolls inside a focusable region with a visible "Scroll sideways" hint (Project 1 lesson) |
 
 ---
 
@@ -296,7 +342,7 @@
 
 *(Grows every phase. No fixed number: any question that is genuinely relevant to this project gets added.)*
 
-**Question count by complexity:** 1/5: 1 · 2/5: 12 · 3/5: 23 · 4/5: 9 · 5/5: 0 · **Total: 45**
+**Question count by complexity:** 1/5: 1 · 2/5: 14 · 3/5: 29 · 4/5: 11 · 5/5: 0 · **Total: 55**
 
 **Complexity rating** (how hard the question is to answer well in an interview):
 
@@ -442,3 +488,33 @@ It's one `batch` change containing one `addBudget` per category. `apply()` runs 
 
 **Q45. A tab is left open overnight past the 1st. Does the new month's rent appear?** · *Complexity: 3/5*
 Yes, when the user comes back. The app listens for `visibilitychange`, and when the page becomes visible it re-runs the (idempotent) recurring generator. `ctx.today()` is a function, not a value captured at startup, so dates are always current.
+
+**Q46. Why does your currency feature need no API key, and why does that matter?** · *Complexity: 2/5*
+Everything in a static site is downloaded to the browser, so any "secret" key is readable in DevTools and can be abused. Frankfurter needs no key and allows cross-origin requests (`access-control-allow-origin: *`), so the browser can call it directly. If a keyed API were required, I'd add a small backend proxy that holds the key.
+
+**Q47. How does the request timeout work?** · *Complexity: 3/5*
+`fetch` has no timeout of its own. `withTimeout(promise, ms)` races the fetch against a promise that rejects with a `TimeoutError` after 8 seconds: `Promise.race` settles with whichever finishes first. A `finally` clears the timer either way. The trade-off: the losing request isn't cancelled (that would need `AbortController`); it finishes in the background and its result is ignored.
+
+**Q48. `fetch` resolved but the data was an error page. How do you handle that?** · *Complexity: 3/5*
+`fetch` only rejects on network failure; a 500 or a Cloudflare 521 still resolves. So I check `response.ok` and throw a `RatesError` with the status. Then I validate the JSON's shape (`base` is INR, every rate a positive finite number) before trusting it. A test feeds a 521 to prove the fallback runs.
+
+**Q49. Walk me through the four states of the currency panel.** · *Complexity: 3/5*
+`loading` (spinner, "Loading exchange rates…"), `ready` ("Live · 1 INR = 0.01085 USD · ECB rate from …"), `offline` (a request failed but rates were saved earlier: show them with their date and a Retry) and `error` (failed with nothing saved: rupee totals only, plus Retry). The status sits in a `role="status"` element, so screen readers hear the change from "Loading" to the result. If the browser says it's offline, no request is made, and when the `online` event fires it retries automatically.
+
+**Q50. Why try two API versions?** · *Complexity: 4/5*
+When I verified the API before coding, the planned URL redirected to a deprecated v1 without AED, and the current v2 (with AED) failed with 521 errors two times out of three. For a public demo, I wanted it to keep working if either is down or retired. So `fetchRates` tries v2, and any failure (network, timeout, 5xx, bad JSON) falls through to v1. Both formats are normalised to `{ base, date, rates }`, so the rest of the app doesn't know which answered. Tests cover both fallback paths.
+
+**Q51. How do you test async code that calls the network?** · *Complexity: 4/5*
+The service gets its dependencies as parameters: `fetchFn`, storage, a clock (`now`) and `isOnline`. Tests pass a fake `fetch` that returns canned responses, a never-settling promise (to trigger the timeout with a 20 ms limit) or a rejection. A fake clock makes the "6-hour fresh cache" testable without waiting. Async tests just `await` the result and assert on it. No network, no mocking library.
+
+**Q52. What happens if the user clicks Retry twice quickly?** · *Complexity: 3/5*
+The service keeps the in-flight promise. A second `load()` while a request is running returns that same promise instead of starting another, so two clicks make one request (tested). The promise is cleared in `finally`.
+
+**Q53. Why aren't converted amounts stored?** · *Complexity: 2/5*
+Rates change daily, so a stored converted amount would be wrong tomorrow, and mixing currencies in totals invites errors. Everything is stored in INR paise, and conversion happens only when formatting a total for display, with "≈" to make clear it's approximate.
+
+**Q54. Your charts are tables. Why?** · *Complexity: 3/5*
+A visual chart needs a text alternative anyway. The usual approach is a chart plus a hidden table, which is two things to keep in sync. I made the table *the* chart: each row has the category, amount, share and a CSS bar (`width` set from the share). Screen readers get a real table with headers and a caption; sighted users get bars. On phones the bar column is hidden and the % column carries the meaning.
+
+**Q55. How do you compute "spending by category" efficiently?** · *Complexity: 3/5*
+One pass with a `Map`: for each transaction, `map.set(category, (map.get(category) || 0) + amount)`. That's O(n), instead of filtering the list once per category (O(n × c)). Then the few categories are sorted by amount and each gets its share of the total. The month's transactions themselves come from two binary searches, not a full scan.

@@ -1,7 +1,7 @@
 // Budgets: a monthly limit per expense category, with progress bars.
 
 import { el, icon } from './dom.js';
-import { pageHeader, bar } from './components.js';
+import { pageHeader, bar, monthSwitcher } from './components.js';
 import { budgetProgress, transactionsInMonth, categoryTotals, formatPercent } from '../state/selectors.js';
 import { EXPENSE_CATEGORIES } from '../models/categories.js';
 import { formatINR } from '../utils/money.js';
@@ -13,23 +13,6 @@ export const title = 'Budgets';
 let viewedMonth = null;
 
 const LEVEL_TEXT = { ok: 'On track', warn: 'Near limit', over: 'Over budget' };
-
-export function monthSwitcher(month, onChange, idPrefix) {
-  return el('div', { class: 'month-switcher', role: 'group', 'aria-label': 'Choose month' },
-    el('button', {
-      type: 'button', class: 'btn btn--ghost btn--small', id: `${idPrefix}-prev`,
-      'aria-label': `Previous month, ${formatMonthLabel(addMonths(month, -1))}`,
-      onClick: function previous() { onChange(addMonths(month, -1)); }
-    }, icon('chevronLeft')),
-    // aria-live: hearing the new month confirms the button worked.
-    el('p', { class: 'month-switcher__label', 'aria-live': 'polite' }, formatMonthLabel(month)),
-    el('button', {
-      type: 'button', class: 'btn btn--ghost btn--small', id: `${idPrefix}-next`,
-      'aria-label': `Next month, ${formatMonthLabel(addMonths(month, 1))}`,
-      onClick: function next() { onChange(addMonths(month, 1)); }
-    }, icon('chevronRight'))
-  );
-}
 
 function budgetRow(row, ctx, month) {
   const { category, limit, spent, remaining, ratio, level } = row;

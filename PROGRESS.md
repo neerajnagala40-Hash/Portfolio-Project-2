@@ -3,7 +3,7 @@
 > **Read this first when coming back to the project**, then `PROJECT_SPEC.md`. This file records what's done, what's next, every decision so far, and how to pick up where we left off. It is updated at the end of every phase and whenever a decision is made.
 
 **Last updated:** 2026-12-18
-**Current status:** Phases 1–4 ✅ done (committed locally). **Next up: Phase 5.** Nothing is pushed until the owner's final review.
+**Current status:** Phases 1–5 ✅ done (committed locally). **Next up: Phase 6.** Nothing is pushed until the owner's final review.
 
 ---
 
@@ -16,8 +16,8 @@
 | 2 | Layout + hash router + dashboard + sample data | ✅ Done | 2026-12-18 |
 | 3 | Transactions CRUD + validation + text/category/type search | ✅ Done | 2026-12-18 |
 | 4 | Budgets + recurring entries | ✅ Done | 2026-12-18 |
-| 5 | Reports + currency conversion | ⬜ Next | |
-| 6 | Undo/redo stacks + binary-search date range + import/export | ⬜ | |
+| 5 | Reports + currency conversion | ✅ Done | 2026-12-18 |
+| 6 | Undo/redo stacks + binary-search date range + import/export | ⬜ Next | |
 | 7 | Quality pass + `TESTING.md` | ⬜ | |
 | 8 | Render deploy + README + guide finished → owner checks → push → `v1-live` | ⬜ | |
 
@@ -50,6 +50,7 @@ Full details of every phase: `PROJECT_SPEC.md` §5.
 | Routing and rendering | Hash routing; the current view is rebuilt on every change; focus restored by `data-focus-key` | Phase 2, 2026-12-18 |
 | Deleting | Immediate, with Undo (no confirmation); confirmations only for replace-all actions | Phase 3, 2026-12-18 |
 | Budgets copy | "Copy from last month" is one batch change (one Undo) | Phase 4, 2026-12-18 |
+| Currency API | Frankfurter **v2** first, automatic **v1** fallback; 8 s timeout each; rates cached 6 h; currencies INR, USD, EUR, GBP, AED, SGD, AUD, CAD, JPY (AED only via v2) | Phase 5, 2026-12-18 |
 | Recurring bookkeeping | A separate `recurringLog` (template id → last month generated), so a deleted generated entry is never re-created | Phase 1, 2026-12-18 |
 
 ---
@@ -75,6 +76,7 @@ Once Phase 1 exists: `npm test` runs the tests, and `npm start` runs the app at 
 - **Phase 2:** `index.html` shell (skip link, sticky header, nav, undo/redo buttons placeholder, live region), `style.css` (tokens, 10 sections, mobile-first), `router.js`, `app.js` (load → state → save + re-render → router, focus restore), `views/` (dom `el()`, ui toasts/banners/dialogs, components, dashboard, not-found, placeholders), `state/selectors.js`, `services/sampleData.js` (seeded, relative to today). 62 tests. Checked in headless Chrome at 1280 and 360px: no console errors, no overflow. Guide: 28 questions.
 - **Phase 3:** `views/transactions.js` (search, type and category filters, grouped by day, counts and totals), `views/transactionForm.js` (dialog form, inline errors, summary, focus on first problem), add/edit/delete through `apply()` with toasts; focus moves to the next row after a delete. Bug found by the browser flow test: empty category dropdown (array passed to `replaceChildren`). 64 tests. Guide: 36 questions, 5 challenges.
 - **Phase 4:** `services/recurring.js` (catch-up, clamping, predictable ids, `recurringLog`; runs on open and on `visibilitychange`), budgets view (month switcher, tiles, green/amber/red bars, set/edit/remove, copy last month as one batch), budget dialog, `pendingFocus` hint. 72 tests. Guide: 45 questions, 7 challenges.
+- **Phase 5:** Frankfurter verified (v2 current + AED but flaky; v1 stable, deprecated, no AED) → `services/currency.js` with v2→v1 fallback, 8 s timeout, 6 h cache, 4 states, shared in-flight request, `online` retry. Reports view (month switcher, tiles with "≈" conversions, category tables with CSS bars, 6-month table), currency picker shared with Settings. Small-screen table fixes. 84 tests. Guide: 55 questions, 11 challenges.
 
 ### 2026-12-18: Planning (done from the Project 1 session)
 - Read both course PDFs; checked the Project 2 brief against them, item by item.
@@ -84,5 +86,5 @@ Once Phase 1 exists: `npm test` runs the tests, and `npm start` runs the app at 
 
 **Open items / reminders for next session**
 - Phase 1 includes: `git init`, Git identity (Neeraj Nagala + GitHub noreply email), the public GitHub repo `Portfolio-Project-2`, and starting `INTERVIEW_GUIDE.md` (11 sections, as in `PROJECT_SPEC.md` §6) and `README.md`.
-- Phase 5: verify a no-key currency API (candidate: Frankfurter) before using it.
+- ~~Phase 5: verify a no-key currency API~~ Done (see decisions).
 - Phase 8: verify Render accepts `npm test` as a static site's build command with publish directory `public`.

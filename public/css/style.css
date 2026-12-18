@@ -136,8 +136,11 @@ table {
   outline-offset: 2px;
 }
 
-/* Headings and <main> receive focus from code (route changes, skip link);
-   they show the ring only for keyboard users. */
+/* Headings and <main> receive focus from code (route changes, skip link)
+   so screen readers announce the new page. They aren't controls, so no ring
+   is drawn around them; the next Tab goes to the first control after them. */
+#page-title:focus,
+#main:focus,
 [tabindex="-1"]:focus:not(:focus-visible) {
   outline: none;
 }
@@ -919,6 +922,30 @@ table {
 .data-table__bar {
   width: 40%;
   min-width: 5rem;
+}
+
+.data-table tbody th {
+  white-space: nowrap;
+}
+
+/* On phones the decorative bar column is dropped; the % column says the same. */
+@media (max-width: 29.99rem) {
+  .data-table__bar {
+    display: none;
+  }
+}
+
+/* Project 1 lesson: a table that scrolls sideways needs a visible hint. */
+.scroll-hint {
+  padding: 0 var(--space-4) var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+@media (min-width: 40rem) {
+  .scroll-hint {
+    display: none;
+  }
 }
 
 /* 9. Bars, badges, banners, toasts ------------------------------------------ */
