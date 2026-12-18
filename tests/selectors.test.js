@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { AppState } from '../public/js/state/AppState.js';
 import {
   summarize, categoryTotals, budgetLevel, budgetProgress, overBudget, monthlySeries,
-  transactionsInMonth, recentTransactions, formatPercent, savingsRate
+  transactionsInMonth, recentTransactions, formatPercent, savingsRate,
+  filterTransactions, EMPTY_FILTERS, hasActiveFilters, groupByDateNewestFirst
 } from '../public/js/state/selectors.js';
 import { makeTransaction, makeBudget } from './helpers.js';
 
@@ -74,4 +75,40 @@ test('monthly series covers N months, oldest first, including empty ones', funct
 
 test('recent transactions are newest first', function () {
   assert.deepEqual(recentTransactions(sampleState(), 2).map(function id(t) { return t.id; }), ['c', 'd']);
+});
+
+test('filters combine: type, category, text (note or category, any case) and date range', function () {
+  const state = new AppState({
+    transactions: [
+      makeTransaction({ id: 'a', type: 'income', category: 'Salary', amount: 100, date: '2026-12-01', note: 'December pay' }),
+      makeTransaction({ id: 'b', category: 'Food', note: 'Swiggy order', date: '2026-12-03' }),
+      makeTransaction({ id: 'c', category: 'Food', note: 'Groceries', date: '2026-11-20' }),
+      makeTransaction({ id: 'd', category: 'Transport', note: 'Cab to food court', date: '2026-12-04' })
+    ]
+  });
+  function ids(filters) {
+    return filterTransactions(state, Object.assign({}, EMPTY_FILTERS, filters)).map(function id(t) { return t.id; });
+  }
+  assert.deepEqual(ids({}), ['c', 'a', 'b', 'd']);
+  assert.deepEqual(ids({ type: 'income' }), ['a']);
+  assert.deepEqual(ids({ category: 'Food' }), ['c', 'b']);
+  assert.deepEqual(ids({ text: 'FOOD' }), ['c', 'b', 'd']);
+  assert.deepEqual(ids({ text: '  swiggy ' }), ['b']);
+  assert.deepEqual(ids({ text: 'food', from: '2026-12-01' }), ['b', 'd']);
+  assert.deepEqual(ids({ text: 'food', category: 'Food', to: '2026-11-30' }), ['c']);
+  assert.deepEqual(ids({ text: 'nothing matches' }), []);
+  assert.equal(hasActiveFilters(EMPTY_FILTERS), false);
+  assert.equal(hasActiveFilters(Object.assign({}, EMPTY_FILTERS, { type: 'income' })), true);
+});
+
+test('groups by day, newest day first', function () {
+  const groups = groupByDateNewestFirst([
+    makeTransaction({ id: 'a', date: '2026-12-01' }),
+    makeTransaction({ id: 'b', date: '2026-12-03' }),
+    makeTransaction({ id: 'c', date: '2026-12-03' })
+  ]);
+  assert.deepEqual(groups.map(function g(x) { return [x.date, x.items.map(function id(t) { return t.id; })]; }), [
+    ['2026-12-03', ['c', 'b']],
+    ['2026-12-01', ['a']]
+  ]);
 });

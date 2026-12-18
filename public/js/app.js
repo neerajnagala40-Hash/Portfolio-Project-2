@@ -12,14 +12,17 @@ import { createStorage, StorageFullError } from './services/storage.js';
 import { buildSampleData } from './services/sampleData.js';
 import { startRouter } from './router.js';
 import { todayISO } from './utils/dates.js';
+import { describeChange, addTransaction, updateTransaction, removeTransaction } from './state/changes.js';
 import { showToast, showBanner, removeBanner, confirmDialog } from './views/ui.js';
+import { openTransactionForm } from './views/transactionForm.js';
 import * as dashboard from './views/dashboard.js';
+import * as transactions from './views/transactions.js';
 import * as notFound from './views/notFound.js';
 import { makePlaceholder } from './views/placeholder.js';
 
 const VIEWS = {
   dashboard,
-  transactions: makePlaceholder('Transactions', 3),
+  transactions,
   budgets: makePlaceholder('Budgets', 4),
   reports: makePlaceholder('Reports', 5),
   settings: makePlaceholder('Settings', 6)
@@ -77,24 +80,49 @@ const main = document.getElementById('main');
 
 // Re-rendering replaces the view's elements, so the focused button would
 // disappear. Before re-rendering we remember it by id or data-focus-key,
-// then focus the new element with the same key.
-function rememberFocus() {
-  const active = document.activeElement;
-  if (!active || !main.contains(active)) return null;
-  if (active.id) return `#${CSS.escape(active.id)}`;
-  if (active.dataset.focusKey) return `[data-focus-key="${CSS.escape(active.dataset.focusKey)}"]`;
+// then focus the new element with the same key. If that element is gone
+// (its row was deleted), focus moves to the same kind of button on the next
+// row, then the previous row, then the page heading, so keyboard users
+// never get dropped back at the top of the page.
+function focusSelector(element) {
+  if (element.id) return `#${CSS.escape(element.id)}`;
+  if (element.dataset.focusKey) return `[data-focus-key="${CSS.escape(element.dataset.focusKey)}"]`;
   return null;
 }
 
-function restoreFocus(selector) {
-  if (!selector) return;
-  const target = main.querySelector(selector);
-  if (target) target.focus({ preventScroll: true });
+function rememberFocus() {
+  const active = document.activeElement;
+  if (!active || active === main || !main.contains(active)) return [];
+  const own = focusSelector(active);
+  if (!own) return ['#page-title'];
+  const candidates = [own];
+  const key = active.dataset.focusKey;
+  if (key) {
+    // Same action on neighbouring rows: "delete-t-abc" → other "delete-…" keys.
+    const action = key.split('-')[0];
+    const peers = Array.from(main.querySelectorAll(`[data-focus-key^="${action}-"]`));
+    const index = peers.indexOf(active);
+    for (const peer of peers.slice(index + 1).concat(peers.slice(0, index).reverse())) {
+      candidates.push(focusSelector(peer));
+    }
+  }
+  candidates.push('#page-title');
+  return candidates;
+}
+
+function restoreFocus(candidates) {
+  for (const selector of candidates) {
+    const target = main.querySelector(selector);
+    if (target) {
+      target.focus({ preventScroll: true });
+      return;
+    }
+  }
 }
 
 function renderRoute(name, isNavigation) {
   const view = VIEWS[name] || notFound;
-  const focusSelector = isNavigation ? null : rememberFocus();
+  const focusCandidates = isNavigation ? [] : rememberFocus();
 
   main.replaceChildren();
   view.render(main, ctx, name);
@@ -114,7 +142,7 @@ function renderRoute(name, isNavigation) {
     const heading = document.getElementById('page-title');
     if (heading && currentRoute !== null) heading.focus();
   } else {
-    restoreFocus(focusSelector);
+    restoreFocus(focusCandidates);
   }
   currentRoute = name;
 }
@@ -134,11 +162,28 @@ const ctx = {
     return null;
   },
 
-  openTransactionForm: function openTransactionForm() {
-    window.location.hash = '#/transactions';
+  // Opens the add form (no argument) or the edit form (a transaction).
+  openTransactionForm: function openForm(existing) {
+    openTransactionForm({
+      existing,
+      today: todayISO(),
+      onSave: function save(before, after) {
+        ctx.applyChange(before ? updateTransaction(before, after) : addTransaction(after));
+      }
+    });
   },
 
-  deleteTransaction: function deleteTransaction() {},
+  // Why no "Are you sure?": every delete can be undone (toast, button, Ctrl+Z),
+  // which is faster for the user and just as safe.
+  deleteTransaction: function deleteTransaction(transaction) {
+    ctx.applyChange(removeTransaction(transaction), transaction.recurring ? 'Future monthly entries stopped.' : '');
+  },
+
+  // Every user edit ends here: apply it, then confirm it in a toast.
+  applyChange: function applyChange(change, extraMessage = '') {
+    state.apply(change);
+    showToast(`${describeChange(change)}${extraMessage ? `. ${extraMessage}` : ''}`);
+  },
 
   loadSampleData: async function loadSampleData() {
     if (!state.isEmpty) {

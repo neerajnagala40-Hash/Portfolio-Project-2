@@ -103,3 +103,41 @@ export function formatPercent(ratio) {
   }
   return `${(Math.round(ratio * 1000) / 10).toFixed(1).replace(/\.0$/, '')}%`;
 }
+
+// ---------- Search and filter ----------
+
+export const EMPTY_FILTERS = Object.freeze({ text: '', type: 'all', category: 'all', from: '', to: '' });
+
+export function hasActiveFilters(filters) {
+  return Object.keys(EMPTY_FILTERS).some(function differs(key) {
+    return filters[key] !== EMPTY_FILTERS[key];
+  });
+}
+
+// All filters work together (AND). Order matters for speed: the date range
+// comes first because two binary searches shrink the list in O(log n);
+// the cheap checks then run only on what's left.
+export function filterTransactions(state, filters) {
+  const text = filters.text.trim().toLowerCase();
+  return state.transactionsBetween(filters.from || null, filters.to || null).filter(function matches(t) {
+    if (filters.type !== 'all' && t.type !== filters.type) return false;
+    if (filters.category !== 'all' && t.category !== filters.category) return false;
+    if (text && !t.note.toLowerCase().includes(text) && !t.category.toLowerCase().includes(text)) return false;
+    return true;
+  });
+}
+
+// Groups a list (oldest first) into days, newest day first, for display.
+export function groupByDateNewestFirst(transactions) {
+  const groups = [];
+  for (let i = transactions.length - 1; i >= 0; i -= 1) {
+    const t = transactions[i];
+    const last = groups[groups.length - 1];
+    if (last && last.date === t.date) {
+      last.items.push(t);
+    } else {
+      groups.push({ date: t.date, items: [t] });
+    }
+  }
+  return groups;
+}

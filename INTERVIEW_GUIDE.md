@@ -3,7 +3,7 @@
 > The code shows **what** exists. This guide records **why**, what was left out, and the trade-offs, so every decision can be explained in an interview.
 > Written **alongside** the code. Each section grows phase by phase.
 
-**Progress:** Phase 1 ✅ · Phase 2 ✅
+**Progress:** Phase 1 ✅ · Phase 2 ✅ · Phase 3 ✅
 
 > **Adapted for a front-end project with no backend.** Ledgerly has no server database or REST API, so §3 covers the *data design* (record shapes, the saved JSON, schema versions) and §4 covers the *external currency API and the app's own module API* (the public methods of `AppState` and the services).
 
@@ -20,7 +20,9 @@
 **Main user flows:**
 1. First visit → Dashboard welcome card → **Load sample data** (or start empty) → dashboard fills in.
 2. Dashboard → this month's income, expenses, net and savings rate → an over-budget warning → **View budgets**.
-3. Any page → nav (Dashboard · Transactions · Budgets · Reports · Settings) without a page reload; Back/Forward work; unknown addresses show "Page not found".
+3. Transactions → **Add transaction** → form in a dialog (type, amount, category, date, note, repeat monthly) → inline errors if anything is wrong → saved → toast "Added: Food, ₹250".
+4. Transactions → search "swiggy", filter by type and category → matching count and totals → Edit or Delete a row (focus moves to the next row's button).
+5. Any page → nav (Dashboard · Transactions · Budgets · Reports · Settings) without a page reload; Back/Forward work; unknown addresses show "Page not found".
 
 ---
 
@@ -81,6 +83,7 @@
 | `public/js/state/selectors.js` | Read-only calculations: month totals, category totals, budget progress, 6-month series |
 | `public/js/router.js` | Hash router: `parseRoute()` (pure, tested) and `startRouter()` |
 | `public/js/app.js` | Entry point: load → state → subscribe (save + re-render) → router |
+| `public/js/views/transactionForm.js` | Add/edit form in a `<dialog>`: inline validation, error summary, focus on the first problem |
 | `public/js/views/` | One module per screen (`render(main, ctx)`), plus `dom.js` (safe element builder), `ui.js` (toasts, banners, dialogs), `components.js` (shared pieces) |
 | `public/css/style.css` | Design tokens + components, mobile-first, 10 labelled sections |
 | `tests/` | `node:test` files, run with `npm test` |
@@ -181,6 +184,10 @@
 | `<dialog>` + `showModal()` | A custom modal `div`; `window.confirm` | Built-in focus trap, Esc to close, backdrop and focus return. `confirm()` can't be styled and its buttons only say OK/Cancel |
 | Seeded random sample data | `Math.random()`; a fixed JSON file | Same output every time (testable, repeatable screenshots), yet dates stay relative to today so the demo always looks current |
 | System font stack | A web font | Zero font downloads, no layout shift, native look on every OS |
+| Our own validation with `novalidate` | The browser's built-in validation bubbles | Built-in bubbles can't be styled, disappear on their own, differ per browser and don't match the import rules. Ours: one rule set, messages under each field, linked with `aria-describedby` |
+| Errors appear on submit, then update as you type | Validate on every keystroke from the start | Showing "Enter an amount" before the user has typed anything is nagging. After the first submit, each flagged field re-checks live so the message disappears as soon as it's fixed |
+| Delete with Undo, no "Are you sure?" | A confirmation dialog | A confirmation on every delete is slow and people click through it anyway. An immediate delete with Undo (toast, button, Ctrl+Z) is faster and just as safe. Confirmations are kept for big, all-at-once actions (replace all data, reset) |
+| Filters kept in the view module for the visit | Saved in localStorage; in the URL | They're view settings, not data: kept while moving between pages, not saved, not undoable |
 | CSS bars (width = percentage) | A chart library; canvas | No library (course rule); each bar sits beside text or in a table with the same numbers, so it's accessible |
 
 ---
@@ -236,6 +243,7 @@
 | `router.test.js` | Hash parsing: default, case, trailing slash, unknown routes |
 | `selectors.test.js` | Month boundaries (1st and 31st), totals, savings rate with no income, category totals, budget levels at 79/80/100/101% |
 | `sampleData.test.js` | Sample data passes import validation, is deterministic, never in the future |
+| `selectors.test.js` (filters) | Type + category + text (note or category, any case, trimmed) + date range combine correctly; grouping by day |
 
 **Browser checks during development:** a small script drives headless Chrome through the DevTools Protocol (Node's built-in `WebSocket`, no packages): it loads each route, clicks through flows, reads `localStorage`, checks for console errors and horizontal overflow at 360px, and takes screenshots. `Emulation.setDeviceMetricsOverride` gives a true 360px viewport (Project 1 lesson: headless windows can't be narrower than ~500px).
 
@@ -261,6 +269,8 @@
 | 1 | The "Skip to main content" link would have shown "Page not found" | A skip link is `href="#main"`, but in a hash router every hash change is treated as a route, so `#main` looked like a page called "main" | The link's click handler calls `event.preventDefault()` and focuses `<main>` directly, leaving the URL alone. Found while designing the router |
 | 2 | A seeded random generator for sample data could silently lose precision | The common LCG constant (1103515245 × a 31-bit seed) exceeds 2⁵³, where JavaScript numbers stop being exact integers | Switched to Park–Miller (`seed × 16807 % 2147483647`): the largest product is about 3.6 × 10¹³, far below 2⁵³ |
 | 3 | Rebuilding a view after a change lost keyboard focus (e.g. after editing via a row's Edit button) | `replaceChildren()` removes the focused element, so focus falls back to `<body>` | Before re-rendering, remember the focused element's `id` or `data-focus-key`; afterwards, focus the new element with the same key |
+| 4 | The form's Category dropdown was empty, so every submit said "Choose a category" | `select.replaceChildren(firstOption, arrayOfOptions)`: DOM methods accept nodes or strings, so the array was turned into one text string (`"[object HTMLOptionElement],…"`), which a `<select>` ignores | Used my `append()` helper, which flattens arrays. Searched the code for every other `replaceChildren(` call. Found by the headless-Chrome flow test |
+| 5 | After deleting a row, keyboard focus fell to the top of the page | The deleted row's Delete button no longer exists, so "restore focus by key" found nothing | Focus moves to the same kind of button on the next row (then the previous row, then the heading). Verified by the flow test: delete → focus is on the next row's Delete |
 
 ---
 
@@ -268,7 +278,7 @@
 
 *(Grows every phase. No fixed number: any question that is genuinely relevant to this project gets added.)*
 
-**Question count by complexity:** 1/5: 1 · 2/5: 8 · 3/5: 15 · 4/5: 4 · 5/5: 0 · **Total: 28**
+**Question count by complexity:** 1/5: 1 · 2/5: 10 · 3/5: 19 · 4/5: 6 · 5/5: 0 · **Total: 36**
 
 **Complexity rating** (how hard the question is to answer well in an interview):
 
@@ -363,3 +373,27 @@ A visually hidden `aria-live="polite"` region. Writing text into it makes screen
 
 **Q28. What is the savings rate when there's no income?** · *Complexity: 2/5*
 Undefined. Net ÷ income would divide by zero and give `Infinity` or `NaN`. `savingsRate()` returns `null` when income is 0, and the UI shows "—" with the hint "No income this month yet". A test covers it.
+
+**Q29. How does the add/edit form validate input?** · *Complexity: 3/5*
+The form has `novalidate`, so the browser's own bubbles don't appear. On submit, the raw values go to `validateTransactionForm()` (a pure, tested function shared with the import checks), which returns every error at once. Each message is written into a `<p>` under its field, linked by `aria-describedby`, and the field gets `aria-invalid="true"`. A summary at the top lists the problems, and focus moves to the first invalid field. After that first submit, flagged fields re-check as you type.
+
+**Q30. Walk me through the amount regex `^\d{1,7}(\.\d{1,2})?$`.** · *Complexity: 2/5*
+`^` and `$` anchor the whole string. `\d{1,7}` is 1 to 7 digits of rupees (up to ₹99,99,999). `(\.\d{1,2})?` is an optional group: a literal dot (escaped) followed by 1 or 2 digits of paise. So `250`, `249.5` and `249.50` pass; `.5`, `5.`, `1.234`, `-5` and `1e3` fail. Commas are stripped before the test, and a separate check rejects zero.
+
+**Q31. Why can't the regex alone validate a date?** · *Complexity: 3/5*
+`^\d{4}-\d{2}-\d{2}$` only checks the *shape*: `2026-02-31` and `2026-13-01` match it. So after the regex, I split the string and check the month is 1–12 and the day is within that month's length (`new Date(Date.UTC(year, month, 0))` gives the last day, which handles leap years). Then "not in the future" is just `date > today`, because ISO strings compare correctly as text.
+
+**Q32. Why delete immediately with Undo rather than asking "Are you sure?"** · *Complexity: 2/5*
+A confirmation on every delete slows everyone down, and people learn to click "OK" without reading. Deleting immediately and offering Undo (in the toast, the header button and Ctrl+Z) is faster and just as safe. I still confirm actions that replace *all* data (import, sample data, reset), because those are bigger and rarer.
+
+**Q33. How does search work, and how do the filters combine?** · *Complexity: 3/5*
+All filters are ANDed in one pure function, `filterTransactions(state, filters)`. The date range runs first, using two binary searches, so the list shrinks in O(log n). Then a single `filter()` checks type, category and the text. Text search is case-insensitive and matches the note or the category name. Typing re-renders only the results, so the search box keeps focus and its caret. The result count is in a `role="status"` element, so screen readers hear "9 transactions match".
+
+**Q34. A DOM call silently produced an empty dropdown. What happened?** · *Complexity: 4/5*
+I wrote `select.replaceChildren(firstOption, optionsArray)`. `replaceChildren`, `append` and similar methods take nodes or strings, and anything else is converted with `String()`. So the array became one text node, `"[object HTMLOptionElement],…"`, which a `<select>` doesn't display. No error, just an empty list, and every submit said "Choose a category". My headless-Chrome flow test caught it. The fix was my `append()` helper, which flattens arrays, plus a search for every other `replaceChildren(` call.
+
+**Q35. After deleting a row, where should keyboard focus go?** · *Complexity: 4/5*
+Not to the top of the page, which is where browsers drop it when the focused element is removed. Before re-rendering, I record the focused element's `data-focus-key` (`delete-t-abc`) plus the keys of the same action on the next and previous rows. Afterwards, I focus the first of those that still exists. So deleting several rows in a row is just Enter, Enter, Enter, which is what a keyboard user expects.
+
+**Q36. Why are amounts typed into a text field rather than `type="number"`?** · *Complexity: 3/5*
+`type="number"` accepts `1e5` and `-3`, changes the value when you scroll the mouse wheel over it, hides invalid text from JavaScript (it reports `""`) and can't accept "15,000". A text field with `inputmode="decimal"` still shows the numeric keypad on phones, and my regex decides what's valid with a clear message.

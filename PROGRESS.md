@@ -3,7 +3,7 @@
 > **Read this first when coming back to the project**, then `PROJECT_SPEC.md`. This file records what's done, what's next, every decision so far, and how to pick up where we left off. It is updated at the end of every phase and whenever a decision is made.
 
 **Last updated:** 2026-12-18
-**Current status:** Phases 1–2 ✅ done (committed locally). **Next up: Phase 3.** Nothing is pushed until the owner's final review.
+**Current status:** Phases 1–3 ✅ done (committed locally). **Next up: Phase 4.** Nothing is pushed until the owner's final review.
 
 ---
 
@@ -14,8 +14,8 @@
 | 0 | Planning: course check, spec fixes, decisions | ✅ Done | 2026-12-18 |
 | 1 | Setup + models + utils + AppState `apply(change)` + storage + `node:test` tests | ✅ Done | 2026-12-18 |
 | 2 | Layout + hash router + dashboard + sample data | ✅ Done | 2026-12-18 |
-| 3 | Transactions CRUD + validation + text/category/type search | ⬜ Next | |
-| 4 | Budgets + recurring entries | ⬜ | |
+| 3 | Transactions CRUD + validation + text/category/type search | ✅ Done | 2026-12-18 |
+| 4 | Budgets + recurring entries | ⬜ Next | |
 | 5 | Reports + currency conversion | ⬜ | |
 | 6 | Undo/redo stacks + binary-search date range + import/export | ⬜ | |
 | 7 | Quality pass + `TESTING.md` | ⬜ | |
@@ -47,7 +47,8 @@ Full details of every phase: `PROJECT_SPEC.md` §5.
 | Change objects | Plain data (`{ type, entity, item / before, after }`) plus one `invert()` function, rather than classes with do/undo methods | Phase 1, 2026-12-18 |
 | Models | Immutable (`Object.freeze`); edits create new objects | Phase 1, 2026-12-18 |
 | Amount input | Commas are accepted and ignored ("15,000") | Phase 1, 2026-12-18 |
-| Hash routing, view re-render on change, focus restored by `data-focus-key` | | Phase 2, 2026-12-18 |
+| Routing and rendering | Hash routing; the current view is rebuilt on every change; focus restored by `data-focus-key` | Phase 2, 2026-12-18 |
+| Deleting | Immediate, with Undo (no confirmation); confirmations only for replace-all actions | Phase 3, 2026-12-18 |
 | Recurring bookkeeping | A separate `recurringLog` (template id → last month generated), so a deleted generated entry is never re-created | Phase 1, 2026-12-18 |
 
 ---
@@ -71,6 +72,7 @@ Once Phase 1 exists: `npm test` runs the tests, and `npm start` runs the app at 
 - Owner changed the push policy: build everything, then review, then push (CLAUDE.md rule 7 updated).
 - **Phase 1:** git repo (local), `package.json` (zero deps), `dev-server.mjs` (Node http + gzip, path-escape check), utils (money, dates, validation, ids), models, `dsa/sortedByDate.js`, `state/` (AppState, changes, schema), `services/storage.js`, 48 tests passing. Interview guide started (17 questions), README started.
 - **Phase 2:** `index.html` shell (skip link, sticky header, nav, undo/redo buttons placeholder, live region), `style.css` (tokens, 10 sections, mobile-first), `router.js`, `app.js` (load → state → save + re-render → router, focus restore), `views/` (dom `el()`, ui toasts/banners/dialogs, components, dashboard, not-found, placeholders), `state/selectors.js`, `services/sampleData.js` (seeded, relative to today). 62 tests. Checked in headless Chrome at 1280 and 360px: no console errors, no overflow. Guide: 28 questions.
+- **Phase 3:** `views/transactions.js` (search, type and category filters, grouped by day, counts and totals), `views/transactionForm.js` (dialog form, inline errors, summary, focus on first problem), add/edit/delete through `apply()` with toasts; focus moves to the next row after a delete. Bug found by the browser flow test: empty category dropdown (array passed to `replaceChildren`). 64 tests. Guide: 36 questions, 5 challenges.
 
 ### 2026-12-18: Planning (done from the Project 1 session)
 - Read both course PDFs; checked the Project 2 brief against them, item by item.
